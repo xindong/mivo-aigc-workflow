@@ -1,0 +1,298 @@
+import { KIND_META } from "@/lib/kind-meta";
+import type { DagDisplayEdge, DagDisplayNode } from "@/lib/studio-types";
+import { cn } from "@/lib/utils";
+import { selectActiveTask, useStudioStore } from "@/store/studio-store";
+import { Pin } from "lucide-react";
+import { motion } from "motion/react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+
+interface EdgePath {
+  id: string;
+  d: string;
+  flowing: boolean;
+  done: boolean;
+}
+
+export function DagRibbon({
+  name,
+  nodes,
+  edges,
+}: {
+  name: string;
+  nodes: DagDisplayNode[];
+  edges: DagDisplayEdge[];
+}) {
+  const activeTask = useStudioStore(selectActiveTask);
+  const { setInspectedNodeId, toggleNodePin } = useStudioStore();
+  const inspectedNodeId = activeTask?.inspectedNodeId ?? null;
+  const outputs = activeTask?.outputs ?? [];
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const nodeRefs = useRef<Record<string, HTMLElement | null>>({});
+  const [paths, setPaths] = useState<EdgePath[]>([]);
+  const gradId = `edge-${useId().replace(/:/g, "")}`;
+
+  const colIndices = Array.from(new Set(nodes.map((n) => n.col))).sort((a, b) => a - b);
+  const columns = colIndices.map((col) => nodes.filter((n) => n.col === col));
+
+  const recomputePaths = useCallback(() => {
+    const host = containerRef.current;
+    if (!host) return;
+    const hostRect = host.getBoundingClientRect();
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const next: EdgePath[] = [];
+
+    for (const edge of edges) {
+      const fromEl = nodeRefs.current[edge.from];
+      const toEl = nodeRefs.current[edge.to];
+      const fromNode = byId.get(edge.from);
+      const toNode = byId.get(edge.to);
+      if (!fromEl || !toEl || !fromNode || !toNode) continue;
+
+      const r1 = fromEl.getBoundingClientRect();
+      const r2 = toEl.getBoundingClientRect();
+      const x1 = r1.right - hostRect.left;
+      const y1 = r1.top + r1.height / 2 - hostRect.top;
+      const x2 = r2.left - hostRect.left;
+      const y2 = r2.top + r2.height / 2 - hostRect.top;
+      const dx = Math.max(22, Math.abs(x2 - x1) * 0.5);
+
+      next.push({
+        id: edge.id,
+        d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
+        flowing:
+          fromNode.status === "running" ||
+          toNode.status === "running" ||
+          (fromNode.status === "succeeded" && toNode.status === "queued"),
+        done: fromNode.status === "succeeded" && toNode.status === "succeeded",
+      });
+    }
+    setPaths(next);
+  }, [nodes, edges]);
+
+  useLayoutEffect(() => {
+    recomputePaths();
+  }, [recomputePaths]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => recomputePaths());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [recomputePaths]);
+
+  if (nodes.length === 0) return null;
+
+  return (
+    <div className="px-4 pt-5 sm:px-6">
+      <div className="mx-auto max-w-[920px] rounded-[22px] bg-white/[0.035] p-4 ring-1 ring-white/[0.08] backdrop-blur-md">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-baseline gap-2.5">
+            <span className="font-serif text-[21px] leading-none text-white">{name}</span>
+            <span className="font-mono text-[10px] tracking-[0.14em] text-white/35 uppercase">
+              点击节点查看单步结果
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {inspectedNodeId && (
+              <button
+                type="button"
+                onClick={() => setInspectedNodeId(null)}
+                className="rounded-full bg-primary/20 px-2.5 py-0.5 text-[11px] font-medium text-lavender ring-1 ring-primary/40 transition-colors hover:bg-primary/30 cursor-pointer"
+              >
+                查看全部结果
+              </button>
+            )}
+            <span className="font-mono text-[10px] text-white/35">
+              {nodes.filter((n) => n.kind !== "start" && n.kind !== "end").length} STEPS
+            </span>
+          </div>
+        </div>
+
+        <div className="stage-scroll overflow-x-auto pb-1">
+          <div
+            ref={containerRef}
+            className="relative flex min-w-max items-center justify-between gap-7 px-3 py-3"
+          >
+            <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
+              <defs>
+                <linearGradient id={gradId} x1="0" x2="1">
+                  <stop offset="0" stopColor="#745ef5" />
+                  <stop offset="0.5" stopColor="#ac98ff" />
+                  <stop offset="1" stopColor="#58e0d1" />
+                </linearGradient>
+              </defs>
+              {paths.map((p) => (
+                <g key={p.id}>
+                  <path
+                    d={p.d}
+                    fill="none"
+                    stroke={p.done ? "#6fd39a" : "rgba(255,255,255,0.14)"}
+                    strokeOpacity={p.done ? 0.75 : 1}
+                    strokeWidth={p.done ? 1.8 : 1.4}
+                    className="transition-[stroke] duration-500"
+                  />
+                  {p.flowing && (
+                    <>
+                      <path
+                        d={p.d}
+                        fill="none"
+                        stroke={`url(#${gradId})`}
+                        strokeWidth={2}
+                        strokeLinecap="round"
+                        className="edge-flow-active"
+                      />
+                      <circle r="3.5" fill="#fff">
+                        <animateMotion dur="1s" repeatCount="indefinite" path={p.d} />
+                      </circle>
+                      <circle r="8" fill="#ac98ff" opacity="0.35">
+                        <animateMotion dur="1s" repeatCount="indefinite" path={p.d} />
+                      </circle>
+                    </>
+                  )}
+                </g>
+              ))}
+            </svg>
+
+            {columns.map((colNodes, colIdx) => (
+              <div key={colIndices[colIdx]} className="relative z-10 flex flex-col gap-2.5">
+                {colNodes.map((node, i) => {
+                  const isTerm = node.kind === "start" || node.kind === "end";
+                  if (isTerm) {
+                    const ok = node.status === "succeeded";
+                    const isEndAll = node.kind === "end" && inspectedNodeId === null && ok;
+                    const isStartInspected = node.kind === "start" && inspectedNodeId === "start";
+                    return (
+                      <button
+                        key={node.id}
+                        ref={(el) => {
+                          nodeRefs.current[node.id] = el;
+                        }}
+                        type="button"
+                        onClick={() => {
+                          if (node.kind === "end") setInspectedNodeId(null);
+                          else setInspectedNodeId("start");
+                        }}
+                        title={node.kind === "end" ? "查看全部最终结果" : "查看本轮前置素材与选项"}
+                        className={cn(
+                          "flex size-5 cursor-pointer items-center justify-center rounded-full ring-1 transition-all duration-300",
+                          isStartInspected
+                            ? "bg-primary/30 ring-primary shadow-[0_0_0_3px_rgba(116,94,245,0.3)]"
+                            : ok
+                              ? "bg-mint/20 ring-mint"
+                              : "bg-white/5 ring-white/25",
+                          isEndAll && "shadow-[0_0_0_3px_rgba(111,211,154,0.22)]",
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "size-2 rounded-full transition-colors",
+                            isStartInspected ? "bg-lavender" : ok ? "bg-mint" : "bg-white/40",
+                          )}
+                        />
+                      </button>
+                    );
+                  }
+
+                  const isRunning = node.status === "running";
+                  const isDone = node.status === "succeeded";
+                  const isUnknown = node.status === "unknown";
+                  const inspected = inspectedNodeId === node.id;
+                  const meta = KIND_META[node.mediaKind ?? "llm"];
+                  const nodeArtifactCount = outputs.filter((o) => o.nodeId === node.id).length;
+
+                  return (
+                    <motion.div
+                      key={node.id}
+                      ref={(el) => {
+                        nodeRefs.current[node.id] = el;
+                      }}
+                      initial={{ opacity: 0, y: 10, scale: 0.9 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={{
+                        type: "spring",
+                        stiffness: 300,
+                        damping: 22,
+                        delay: colIdx * 0.08 + i * 0.04,
+                      }}
+                      whileHover={{ y: -2 }}
+                      className={cn(
+                        "relative flex min-w-[172px] items-center justify-between gap-1.5 rounded-[16px] bg-stage-3/90 px-2.5 py-2 text-left ring-1 transition-[box-shadow,background-color] duration-300",
+                        inspected
+                          ? "bg-primary/20 ring-primary shadow-[0_0_0_3px_rgba(116,94,245,0.28)]"
+                          : isRunning
+                            ? "ring-primary shadow-[0_0_0_4px_rgba(116,94,245,0.22),0_0_30px_rgba(88,224,209,0.18)]"
+                            : isDone
+                              ? "node-pop ring-mint/50 hover:ring-white/40"
+                              : isUnknown
+                                ? "ring-warn shadow-[0_0_0_4px_rgba(245,177,61,0.2)]"
+                                : "ring-white/12 hover:ring-white/30",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setInspectedNodeId(node.id)}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+                      >
+                        <span
+                          className={cn(
+                            "relative flex size-8 shrink-0 items-center justify-center rounded-[11px] bg-gradient-to-br text-white",
+                            meta.tint,
+                            !isRunning && !isDone && !inspected && "opacity-50 grayscale",
+                          )}
+                        >
+                          {isRunning && (
+                            <span className="absolute -inset-1 animate-spin rounded-[13px] border-2 border-transparent border-t-white/80" />
+                          )}
+                          <meta.Icon className="size-4" strokeWidth={2} />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="truncate text-[13px] font-medium leading-tight text-white/95">
+                            {node.title}
+                          </div>
+                          <div className="truncate font-mono text-[10px] text-white/45">
+                            {node.elapsedMs !== undefined
+                              ? `${node.elapsedMs}ms`
+                              : (node.capabilityId ?? node.kind)}
+                          </div>
+                        </div>
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        {nodeArtifactCount > 1 && (
+                          <span className="rounded-full bg-primary/25 px-1.5 py-0.5 font-mono text-[9.5px] leading-none font-semibold text-lavender">
+                            {nodeArtifactCount}
+                          </span>
+                        )}
+                        {node.kind === "generate" && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleNodePin(node.id);
+                            }}
+                            title={node.pinned ? "已固化为 0-LLM 节点（点击取消）" : "固化此节点"}
+                            aria-label="切换节点固化"
+                            className={cn(
+                              "flex size-6 items-center justify-center rounded-full transition-colors cursor-pointer",
+                              node.pinned
+                                ? "text-sun hover:bg-sun/15"
+                                : "text-white/25 hover:bg-white/10 hover:text-white/70",
+                            )}
+                          >
+                            <Pin className="size-3" strokeWidth={2} />
+                          </button>
+                        )}
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
