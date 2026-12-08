@@ -157,6 +157,11 @@ export function StageSpotlight() {
 
   const stageGroupId = `stage-${activeTask?.id ?? "none"}-${inspectedNodeId ?? "all"}`;
 
+  // 等待用户确认动态工作流期间隐藏空进度卡片，让 DAG 与确认面板成为视觉焦点
+  if (liveStatus === "awaiting_confirm" && visibleOutputs.length === 0) {
+    return null;
+  }
+
   return (
     <>
       <div className="px-4 pt-4 sm:px-6">

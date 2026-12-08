@@ -1,6 +1,7 @@
 import { Segmented } from "@/components/ui/segmented";
 import { KIND_META } from "@/lib/kind-meta";
 import { CAPABILITY_PRESETS, WORKFLOW_PRESETS } from "@/lib/mock-catalog";
+import { isLlmConfigured, isMivoConfigured } from "@/lib/settings-storage";
 import type { MediaKind, TargetSelection } from "@/lib/studio-types";
 import { cn } from "@/lib/utils";
 import { useStudioStore } from "@/store/studio-store";
@@ -29,15 +30,15 @@ interface CapabilityPickerProps {
 }
 
 const listVariants = {
-  show: { transition: { staggerChildren: 0.028 } },
+  show: { transition: { staggerChildren: 0.02 } },
 };
 const itemVariants = {
-  hidden: { opacity: 0, x: -8 },
+  hidden: { opacity: 0, x: -6 },
   show: { opacity: 1, x: 0 },
 };
 
 export function CapabilityPicker({ open, onClose, alignUp = false }: CapabilityPickerProps) {
-  const { target, setTarget, demoMode, providers } = useStudioStore();
+  const { target, setTarget, demoMode, mivoConfig, llmConfig } = useStudioStore();
   const [tab, setTab] = useState<"workflows" | "capabilities">(
     target.type === "capability" ? "capabilities" : "workflows",
   );
@@ -60,7 +61,7 @@ export function CapabilityPicker({ open, onClose, alignUp = false }: CapabilityP
     };
   }, [open, onClose]);
 
-  const configured = new Set(providers.filter((p) => p.apiKey.trim()).map((p) => p.id));
+  const liveReady = demoMode || (isMivoConfigured(mivoConfig) && isLlmConfigured(llmConfig));
 
   const choose = (next: TargetSelection) => {
     setTarget(next);
@@ -83,7 +84,7 @@ export function CapabilityPicker({ open, onClose, alignUp = false }: CapabilityP
           exit={{ opacity: 0, y: alignUp ? 4 : -4 }}
           transition={{ duration: 0.15 }}
           className={cn(
-            "absolute right-2.5 left-2.5 z-40 overflow-hidden rounded-[12px] sm:right-auto sm:left-0 sm:w-[320px] border border-line bg-surface/96 p-1.5 shadow-[0_30px_70px_-24px_rgba(0,0,0,0.45)] backdrop-blur-md",
+            "absolute right-2.5 left-2.5 z-40 overflow-hidden rounded-[12px] sm:right-auto sm:left-0 sm:w-[356px] border border-line bg-surface/96 p-1.5 shadow-[0_30px_70px_-24px_rgba(0,0,0,0.45)] backdrop-blur-md",
             alignUp
               ? "bottom-[calc(100%+6px)]"
               : "bottom-[calc(100%+6px)] sm:top-[calc(100%+6px)] sm:bottom-auto",
@@ -99,8 +100,10 @@ export function CapabilityPicker({ open, onClose, alignUp = false }: CapabilityP
                 <Sparkles className="size-3.5 text-white" strokeWidth={2} />
               </span>
               <div>
-                <div className="text-[13px] font-semibold text-ink">智能路由</div>
-                <div className="text-[11px] text-ink-muted">自动挑选最合适的模型与流程</div>
+                <div className="text-[13px] font-semibold text-ink">Mivo 智能路由</div>
+                <div className="text-[11px] text-ink-muted">
+                  由自定义 LLM 自动挑选最合适的 Mivo 能力
+                </div>
               </div>
             </div>
             {target.type === "auto" && <Check className="size-4 text-primary" strokeWidth={2.4} />}
@@ -113,8 +116,8 @@ export function CapabilityPicker({ open, onClose, alignUp = false }: CapabilityP
               onChange={setTab}
               className="w-full"
               options={[
-                { value: "workflows", label: "创作流", count: WORKFLOW_PRESETS.length },
-                { value: "capabilities", label: "单模型", count: CAPABILITY_PRESETS.length },
+                { value: "workflows", label: "创作工作流", count: WORKFLOW_PRESETS.length },
+                { value: "capabilities", label: "Mivo 能力", count: CAPABILITY_PRESETS.length },
               ]}
             />
           </div>
@@ -124,13 +127,14 @@ export function CapabilityPicker({ open, onClose, alignUp = false }: CapabilityP
             variants={listVariants}
             initial="hidden"
             animate="show"
-            className="thin-scroll max-h-[min(250px,36dvh)] overflow-y-auto"
+            className="thin-scroll max-h-[min(320px,44dvh)] overflow-y-auto"
           >
             {tab === "workflows"
               ? WORKFLOW_PRESETS.map((wf) => {
                   const selected = target.type === "workflow" && target.id === wf.id;
-                  const ready =
-                    demoMode || wf.requiredProviders.every((pid) => configured.has(pid));
+                  const stepCount = wf.nodes.filter(
+                    (n) => n.kind !== "start" && n.kind !== "end",
+                  ).length;
                   return (
                     <motion.button
                       key={wf.id}
@@ -140,34 +144,31 @@ export function CapabilityPicker({ open, onClose, alignUp = false }: CapabilityP
                       className={rowClass(selected)}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="flex size-7 items-center justify-center rounded-[10px] bg-primary-deep text-lavender">
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-[10px] bg-primary-deep text-lavender">
                           <GitBranch className="size-3.5" strokeWidth={2} />
                         </span>
                         <div className="min-w-0">
                           <div className="truncate text-[13px] font-medium text-ink">{wf.name}</div>
                           <div className="truncate font-mono text-[10px] text-ink-muted">
                             {[
+                              wf.sourcePlatform,
+                              `${stepCount} 节点`,
                               wf.inputSlots?.length ? `${wf.inputSlots.length} 素材槽` : "",
-                              wf.inputOptions?.length ? `${wf.inputOptions.length} 选项` : "",
-                              wf.promptMode === "none"
-                                ? "免写词"
-                                : wf.promptMode === "optional"
-                                  ? "文本可选"
-                                  : "需填词",
+                              wf.promptMode === "none" ? "免写词" : "",
                             ]
                               .filter(Boolean)
                               .join(" · ")}
                           </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="rounded-full bg-rail px-2 py-0.5 font-mono text-[10px] text-ink-secondary">
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="rounded-full bg-rail px-2 py-0.5 font-mono text-[9.5px] text-ink-secondary">
                           {wf.tag}
                         </span>
                         <span
                           className={cn(
                             "size-1.5 rounded-full",
-                            ready ? "bg-mint" : "bg-line-strong",
+                            liveReady ? "bg-mint" : "bg-line-strong",
                           )}
                         />
                         {selected && <Check className="size-4 text-primary" strokeWidth={2.4} />}
@@ -177,7 +178,6 @@ export function CapabilityPicker({ open, onClose, alignUp = false }: CapabilityP
                 })
               : CAPABILITY_PRESETS.map((cap) => {
                   const selected = target.type === "capability" && target.id === cap.id;
-                  const ready = demoMode || configured.has(cap.providerId);
                   return (
                     <motion.button
                       key={cap.id}
@@ -193,20 +193,15 @@ export function CapabilityPicker({ open, onClose, alignUp = false }: CapabilityP
                             {cap.name}
                           </div>
                           <div className="truncate font-mono text-[10px] text-ink-muted">
-                            {cap.scenarios.join(" · ")}
+                            {cap.id}
                           </div>
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
-                        {!cap.corsDirect && (
-                          <span className="rounded-full border border-line-strong px-1.5 py-0.5 font-mono text-[9px] leading-none text-ink-muted">
-                            PROXY
-                          </span>
-                        )}
                         <span
                           className={cn(
                             "size-1.5 rounded-full",
-                            ready ? "bg-mint" : "bg-line-strong",
+                            liveReady ? "bg-mint" : "bg-line-strong",
                           )}
                         />
                         {selected && <Check className="size-4 text-primary" strokeWidth={2.4} />}

@@ -1,4 +1,6 @@
-export type MediaKind = "image" | "video" | "audio" | "model3d" | "llm";
+import type { SlotInputValue, WorkflowRunSnapshot, WorkflowSpec } from "@miragari/aigc-workflow";
+
+export type MediaKind = "image" | "video" | "audio" | "model3d" | "tool" | "llm";
 
 export type ViewPhase = "home" | "theater";
 
@@ -9,13 +11,40 @@ export type TargetSelection =
 
 export type StepStatus = "queued" | "running" | "succeeded" | "cached" | "unknown" | "failed";
 
-export type LiveStatus = "idle" | "planning" | "running" | "succeeded" | "unknown" | "failed";
+export type LiveStatus =
+  | "idle"
+  | "planning"
+  | "awaiting_confirm"
+  | "running"
+  | "succeeded"
+  | "unknown"
+  | "failed";
+
+export type AutoWorkflowExecutionMode = "confirm" | "auto";
+
+export interface AutoWorkflowConfig {
+  /** 智能路由模式下，检测到多步需求时自动生成 WorkflowSpec DAG */
+  enabled: boolean;
+  /** 生成工作流后的执行方式：confirm=用户确认/微调后执行；auto=规划完立即自动执行 */
+  executionMode: AutoWorkflowExecutionMode;
+}
+
+export interface PlannedWorkflowDraft {
+  spec: WorkflowSpec;
+  summary: string;
+  initialSlots: Record<string, SlotInputValue>;
+  originalPrompt: string;
+  assets: AttachedAsset[];
+  params: Record<string, string>;
+  /** 沙箱预演动态规划标记 */
+  isSandbox?: boolean;
+}
 
 /**
  * Prompt 输入框在不同工作流下的定位：
  * - required：自由创作主角（必须输入描述）
  * - optional：导演补充说明（素材+选项已足够驱动管线，文字可选）
- * - none：纯素材+选项模板（自动收起输入框，零 Prompt 一键运行）
+ * - none：纯素材+选项模板（统一输入形态，占位提示免写词）
  */
 export type PromptMode = "required" | "optional" | "none";
 
@@ -51,8 +80,10 @@ export interface FilledSlotAsset {
   mediaKind: "image" | "audio";
   name: string;
   url: string;
-  source: "upload" | "preset";
+  source: "upload" | "preset" | "mivo";
   presetId?: string;
+  /** 来源于 Mivo 资产库时的 24 位 fileId，执行期零重复上传直通 */
+  mivoFileId?: string;
   meta?: string;
 }
 
@@ -60,12 +91,17 @@ export interface WorkflowPreset {
   id: string;
   name: string;
   tag: string;
+  /** 归档来源平台（BytePlus / TapNow / 小云雀 / Lovart） */
+  sourcePlatform?: string;
+  /** 原始归档模板名 */
+  sourceTitle?: string;
   summary?: string;
   promptMode?: PromptMode;
   promptPlaceholder?: string;
   inputSlots?: WorkflowAssetSlot[];
   inputOptions?: WorkflowOptionDef[];
-  requiredProviders: string[];
+  /** 真实的 @miragari/aigc-workflow 工作流规范 */
+  spec: WorkflowSpec;
   nodes: DagDisplayNode[];
   edges: DagDisplayEdge[];
 }
@@ -73,11 +109,23 @@ export interface WorkflowPreset {
 export interface CapabilityPreset {
   id: string;
   name: string;
-  providerId: string;
   mediaKind: MediaKind;
+  summary: string;
   scenarios: string[];
-  corsDirect: boolean;
   quickParams: Array<{ key: string; label: string; options: string[]; defaultValue: string }>;
+}
+
+export interface SingleStepPinState {
+  address: string;
+  input: Record<string, unknown>;
+  pinned: boolean;
+  summary?: string;
+}
+
+export interface WorkflowRunContext {
+  spec: WorkflowSpec;
+  slots?: Record<string, SlotInputValue | undefined>;
+  snapshot?: WorkflowRunSnapshot;
 }
 
 export interface DagDisplayNode {
@@ -87,6 +135,10 @@ export interface DagDisplayNode {
   capabilityId?: string;
   mediaKind?: MediaKind;
   pinned?: boolean;
+  /** 已固化节点锁定的能力地址（含场景，如 image.nano-banana#imagine） */
+  pinnedAddress?: string;
+  /** 是否已有成功编译快照（或已预固化），可点击图钉切换固化 */
+  pinnable?: boolean;
   col: number;
   status: StepStatus;
   elapsedMs?: number;
@@ -98,6 +150,44 @@ export interface DagDisplayEdge {
   to: string;
 }
 
+export type StepSubEventStage =
+  | "route"
+  | "compile"
+  | "repair"
+  | "submit"
+  | "poll"
+  | "llm"
+  | "output"
+  | "error"
+  | "info";
+
+export interface StepSubEvent {
+  ts: string;
+  stage: StepSubEventStage;
+  message: string;
+  durationMs?: number;
+}
+
+export interface StepInspectDetails {
+  /** 最终路由或固化的能力地址（如 image.seedream / image.novelai） */
+  address?: string;
+  /** 上游或 async-exec 任务 ID */
+  taskId?: string;
+  /** 脱敏/截断超长 Base64 后的编译入参 */
+  compiledInput?: Record<string, unknown>;
+  /** LLM 节点输出的结构化字段或文本 */
+  llmOutput?: Record<string, unknown> | string;
+  /** 节点错误详情 */
+  error?: {
+    code?: string;
+    httpStatus?: number;
+    message: string;
+    hint?: string;
+  };
+  /** 产物数量 */
+  artifactCount?: number;
+}
+
 export interface TheaterStep {
   id: string;
   nodeId: string;
@@ -107,12 +197,18 @@ export interface TheaterStep {
   detail?: string;
   latencyMs?: number;
   pinned?: boolean;
+  /** 该节点的全过程子事件流（自动累积不丢帧） */
+  events?: StepSubEvent[];
+  /** 可展开查看的结构化详情（能力地址、taskId、编译参数、LLM 输出、错误原文等） */
+  inspect?: StepInspectDetails;
 }
 
 export interface AttachedAsset {
   id: string;
   name: string;
   previewUrl: string;
+  source?: "upload" | "mivo";
+  mivoFileId?: string;
 }
 
 export interface NodeTextOutput {
@@ -165,18 +261,68 @@ export interface StudioTask {
   steps: TheaterStep[];
   outputs: ArtifactOutput[];
   nodeTextOutputs: Record<string, NodeTextOutput>;
+  /** 真实执行模式下的工作流 runId（用于 unknown 熔断人工放行续跑） */
+  engineRunId?: string;
+  /** 工作流最新 WorkflowSpec（含用户一键 Pin / Unpin 后的 pinned 节点配置） */
+  workflowSpec?: WorkflowSpec;
+  /** 最近一次工作流运行的完整快照（用于 templatizePinnedNode 一键固化） */
+  runSnapshot?: WorkflowRunSnapshot;
+  /** 本轮工作流执行时解析的槽位输入（用于一键 0-LLM 重跑） */
+  resolvedSlots?: Record<string, SlotInputValue | undefined>;
+  /** 单步智能路由/单能力运行成功后的编译产物与 Pin 状态（用于 0-LLM router.replay 重跑） */
+  singleStepPin?: SingleStepPinState;
+  /** 标记本任务是通过「一键 Pin / 0-LLM 重跑」发起 */
+  isPinnedRerun?: boolean;
+  /** 智能路由动态规划出的待确认/已确认工作流草稿 */
+  plannedWorkflow?: PlannedWorkflowDraft;
+  /** 正在对话微调当前动态工作流 */
+  revisingPlan?: boolean;
   /** 当前在右侧舞台聚焦查看的节点 ID；null 表示查看整体结果 */
   inspectedNodeId: string | null;
   /** 多结果场景下当前选中的产物 ID */
   activeArtifactId: string | null;
 }
 
-export interface ProviderConfig {
-  id: string;
-  name: string;
-  envKey: string;
+export interface MivoAppTicket {
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: number;
+  refreshExpiresAt: number;
+}
+
+export interface MivoAppKey {
   apiKey: string;
+  expiresAt: number;
+  renewAfter: number;
+}
+
+export interface MivoConnectionConfig {
+  /** Mivo 服务 Origin（默认 https://aigc.xindong.com） */
+  origin: string;
+  /** 可选手动覆盖的 API Base URL（留空时自动派生为 ${origin}/api/v1） */
   baseUrl: string;
-  defaultBaseUrl: string;
-  corsDirect: boolean;
+  /** 当前有效的 Mivo API Key（一键登录后自动签发并静默续签） */
+  apiKey: string;
+  /** 一键登录自动续签票据 */
+  ticket?: MivoAppTicket;
+  /** 一键登录签发的 Key 元数据（含自动续签时间窗） */
+  key?: MivoAppKey;
+  /** 是否对 Mivo 站内产物调用 /file/signUrl/{fileId} 签名以便浏览器预览 */
+  signOutputUrls: boolean;
+}
+
+export interface LlmConnectionConfig {
+  /** OpenAI-compatible Base URL（如 https://api.openai.com/v1） */
+  baseUrl: string;
+  /** LLM API Key */
+  apiKey: string;
+  /** 模型 ID（如 gpt-4.1-mini / gemini-2.5-flash / deepseek-chat） */
+  modelId: string;
+}
+
+export interface StudioSettings {
+  demoMode: boolean;
+  autoWorkflow: AutoWorkflowConfig;
+  mivo: MivoConnectionConfig;
+  llm: LlmConnectionConfig;
 }

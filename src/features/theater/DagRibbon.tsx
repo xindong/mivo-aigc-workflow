@@ -2,7 +2,7 @@ import { KIND_META } from "@/lib/kind-meta";
 import type { DagDisplayEdge, DagDisplayNode } from "@/lib/studio-types";
 import { cn } from "@/lib/utils";
 import { selectActiveTask, useStudioStore } from "@/store/studio-store";
-import { Pin } from "lucide-react";
+import { AlertCircle, Loader2, Pin, RotateCcw } from "lucide-react";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
@@ -23,9 +23,15 @@ export function DagRibbon({
   edges: DagDisplayEdge[];
 }) {
   const activeTask = useStudioStore(selectActiveTask);
-  const { setInspectedNodeId, toggleNodePin } = useStudioStore();
+  const { setInspectedNodeId, toggleNodePin, pinAllEligibleNodes, rerunActiveTaskWithPins } =
+    useStudioStore();
   const inspectedNodeId = activeTask?.inspectedNodeId ?? null;
   const outputs = activeTask?.outputs ?? [];
+  const isTaskBusy = activeTask?.liveStatus === "running" || activeTask?.liveStatus === "planning";
+  const genNodes = nodes.filter((n) => n.kind === "generate");
+  const pinnableGenNodes = genNodes.filter((n) => n.pinnable || n.pinned);
+  const pinnedGenNodes = genNodes.filter((n) => n.pinned);
+  const allPinned = genNodes.length > 0 && pinnedGenNodes.length === genNodes.length;
 
   const containerRef = useRef<HTMLDivElement>(null);
   const nodeRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -57,14 +63,14 @@ export function DagRibbon({
       const y2 = r2.top + r2.height / 2 - hostRect.top;
       const dx = Math.max(22, Math.abs(x2 - x1) * 0.5);
 
+      const isNodeDone = (status: DagDisplayNode["status"]) =>
+        status === "succeeded" || status === "cached";
       next.push({
         id: edge.id,
         d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
-        flowing:
-          fromNode.status === "running" ||
-          toNode.status === "running" ||
-          (fromNode.status === "succeeded" && toNode.status === "queued"),
-        done: fromNode.status === "succeeded" && toNode.status === "succeeded",
+        // 仅当上游节点已真正完成且下游节点已进入 running 时才显示流动动画；未完成节点绝不向下一节点播放流光
+        flowing: isNodeDone(fromNode.status) && toNode.status === "running",
+        done: isNodeDone(fromNode.status) && isNodeDone(toNode.status),
       });
     }
     setPaths(next);
@@ -94,7 +100,35 @@ export function DagRibbon({
               点击节点查看单步结果
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            {!isTaskBusy &&
+              pinnableGenNodes.length > 0 &&
+              pinnedGenNodes.length < pinnableGenNodes.length && (
+                <button
+                  type="button"
+                  onClick={() => pinAllEligibleNodes()}
+                  title="将全部已成功的生成节点固化为 0-LLM 节点（自动反代上游引用）"
+                  className="inline-flex h-6.5 items-center gap-1 rounded-full bg-white/[0.06] px-2.5 text-[11px] font-medium text-white/70 ring-1 ring-white/12 transition-colors hover:bg-sun/15 hover:text-sun hover:ring-sun/35 cursor-pointer"
+                >
+                  <Pin className="size-3" strokeWidth={2} />
+                  <span>{genNodes.length > 1 ? "Pin 全部" : "固化节点"}</span>
+                </button>
+              )}
+            {!isTaskBusy && pinnedGenNodes.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void rerunActiveTaskWithPins()}
+                title="已固化节点将跳过 LLM 路由与参数编译，直接调用 router.replay() 重跑"
+                className="inline-flex h-6.5 items-center gap-1 rounded-full bg-sun/15 px-2.5 text-[11px] font-medium text-sun ring-1 ring-sun/40 transition-colors hover:bg-sun/25 cursor-pointer"
+              >
+                <RotateCcw className="size-3" strokeWidth={2} />
+                <span>
+                  {allPinned
+                    ? "0-LLM 重跑"
+                    : `固化重跑 (${pinnedGenNodes.length}/${genNodes.length})`}
+                </span>
+              </button>
+            )}
             {inspectedNodeId && (
               <button
                 type="button"
@@ -104,7 +138,7 @@ export function DagRibbon({
                 查看全部结果
               </button>
             )}
-            <span className="font-mono text-[10px] text-white/35">
+            <span className="ml-0.5 font-mono text-[10px] text-white/35">
               {nodes.filter((n) => n.kind !== "start" && n.kind !== "end").length} STEPS
             </span>
           </div>
@@ -196,7 +230,8 @@ export function DagRibbon({
                   }
 
                   const isRunning = node.status === "running";
-                  const isDone = node.status === "succeeded";
+                  const isDone = node.status === "succeeded" || node.status === "cached";
+                  const isFailed = node.status === "failed";
                   const isUnknown = node.status === "unknown";
                   const inspected = inspectedNodeId === node.id;
                   const meta = KIND_META[node.mediaKind ?? "llm"];
@@ -208,26 +243,28 @@ export function DagRibbon({
                       ref={(el) => {
                         nodeRefs.current[node.id] = el;
                       }}
-                      initial={{ opacity: 0, y: 10, scale: 0.9 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
                       transition={{
                         type: "spring",
                         stiffness: 300,
-                        damping: 22,
-                        delay: colIdx * 0.08 + i * 0.04,
+                        damping: 24,
+                        delay: colIdx * 0.06 + i * 0.03,
                       }}
-                      whileHover={{ y: -2 }}
+                      whileHover={{ y: -1 }}
                       className={cn(
                         "relative flex min-w-[172px] items-center justify-between gap-1.5 rounded-[16px] bg-stage-3/90 px-2.5 py-2 text-left ring-1 transition-[box-shadow,background-color] duration-300",
                         inspected
                           ? "bg-primary/20 ring-primary shadow-[0_0_0_3px_rgba(116,94,245,0.28)]"
                           : isRunning
-                            ? "ring-primary shadow-[0_0_0_4px_rgba(116,94,245,0.22),0_0_30px_rgba(88,224,209,0.18)]"
-                            : isDone
-                              ? "node-pop ring-mint/50 hover:ring-white/40"
-                              : isUnknown
-                                ? "ring-warn shadow-[0_0_0_4px_rgba(245,177,61,0.2)]"
-                                : "ring-white/12 hover:ring-white/30",
+                            ? "ring-primary/85 shadow-[0_0_0_3px_rgba(116,94,245,0.2),0_0_24px_rgba(88,224,209,0.16)]"
+                            : isFailed
+                              ? "bg-danger/[0.08] ring-danger/70 shadow-[0_0_0_3px_rgba(239,68,68,0.16)]"
+                              : isDone
+                                ? "ring-mint/50 hover:ring-white/40"
+                                : isUnknown
+                                  ? "ring-warn shadow-[0_0_0_3px_rgba(245,177,61,0.2)]"
+                                  : "ring-white/12 hover:ring-white/30",
                       )}
                     >
                       <button
@@ -238,23 +275,52 @@ export function DagRibbon({
                         <span
                           className={cn(
                             "relative flex size-8 shrink-0 items-center justify-center rounded-[11px] bg-gradient-to-br text-white",
-                            meta.tint,
-                            !isRunning && !isDone && !inspected && "opacity-50 grayscale",
+                            isFailed ? "from-danger to-rose-600" : meta.tint,
+                            !isRunning &&
+                              !isDone &&
+                              !isFailed &&
+                              !inspected &&
+                              "opacity-50 grayscale",
                           )}
                         >
-                          {isRunning && (
-                            <span className="absolute -inset-1 animate-spin rounded-[13px] border-2 border-transparent border-t-white/80" />
+                          {isRunning ? (
+                            <Loader2 className="size-4 animate-spin" strokeWidth={2.2} />
+                          ) : isFailed ? (
+                            <AlertCircle className="size-4" strokeWidth={2.2} />
+                          ) : (
+                            <meta.Icon className="size-4" strokeWidth={2} />
                           )}
-                          <meta.Icon className="size-4" strokeWidth={2} />
                         </span>
                         <div className="min-w-0">
-                          <div className="truncate text-[13px] font-medium leading-tight text-white/95">
-                            {node.title}
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-[13px] font-medium leading-tight text-white/95">
+                              {node.title}
+                            </span>
+                            {node.pinned && (
+                              <span className="shrink-0 rounded bg-sun/15 px-1 py-0.5 font-mono text-[9px] leading-none font-semibold text-sun ring-1 ring-sun/30">
+                                0-LLM
+                              </span>
+                            )}
                           </div>
-                          <div className="truncate font-mono text-[10px] text-white/45">
-                            {node.elapsedMs !== undefined
-                              ? `${node.elapsedMs}ms`
-                              : (node.capabilityId ?? node.kind)}
+                          <div
+                            className={cn(
+                              "truncate font-mono text-[10px]",
+                              isFailed
+                                ? "text-danger"
+                                : isRunning
+                                  ? "text-lavender"
+                                  : "text-white/45",
+                            )}
+                          >
+                            {isFailed
+                              ? "执行失败"
+                              : isRunning
+                                ? node.pinned
+                                  ? "0-LLM 直连中…"
+                                  : "执行中…"
+                                : node.elapsedMs !== undefined
+                                  ? `${node.elapsedMs}ms`
+                                  : (node.pinnedAddress ?? node.capabilityId ?? node.kind)}
                           </div>
                         </div>
                       </button>
@@ -265,25 +331,38 @@ export function DagRibbon({
                             {nodeArtifactCount}
                           </span>
                         )}
-                        {node.kind === "generate" && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleNodePin(node.id);
-                            }}
-                            title={node.pinned ? "已固化为 0-LLM 节点（点击取消）" : "固化此节点"}
-                            aria-label="切换节点固化"
-                            className={cn(
-                              "flex size-6 items-center justify-center rounded-full transition-colors cursor-pointer",
-                              node.pinned
-                                ? "text-sun hover:bg-sun/15"
-                                : "text-white/25 hover:bg-white/10 hover:text-white/70",
-                            )}
-                          >
-                            <Pin className="size-3" strokeWidth={2} />
-                          </button>
-                        )}
+                        {node.kind === "generate" &&
+                          (() => {
+                            const canTogglePin = Boolean(node.pinned || node.pinnable);
+                            return (
+                              <button
+                                type="button"
+                                disabled={!canTogglePin}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (canTogglePin) toggleNodePin(node.id);
+                                }}
+                                title={
+                                  node.pinned
+                                    ? `已固化为 0-LLM 节点 (${node.pinnedAddress ?? node.capabilityId ?? "pinned"}) · 点击取消固化`
+                                    : canTogglePin
+                                      ? "一键固化为 0-LLM 节点（下次重跑跳过 LLM 路由与编译）"
+                                      : "节点运行完成后可一键固化为 0-LLM 节点"
+                                }
+                                aria-label="切换节点固化"
+                                className={cn(
+                                  "flex size-6 items-center justify-center rounded-full transition-colors",
+                                  node.pinned
+                                    ? "bg-sun/15 text-sun ring-1 ring-sun/35 hover:bg-sun/25 cursor-pointer"
+                                    : canTogglePin
+                                      ? "text-white/50 hover:bg-sun/15 hover:text-sun cursor-pointer"
+                                      : "text-white/20 opacity-50 cursor-not-allowed",
+                                )}
+                              >
+                                <Pin className="size-3" strokeWidth={2} />
+                              </button>
+                            );
+                          })()}
                       </div>
                     </motion.div>
                   );

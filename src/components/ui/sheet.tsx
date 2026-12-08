@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect } from "react";
@@ -7,10 +8,18 @@ interface SheetProps {
   onClose: () => void;
   title: string;
   trailing?: ReactNode;
+  maxWidthClass?: string;
   children: ReactNode;
 }
 
-export function Sheet({ open, onClose, title, trailing, children }: SheetProps) {
+export function Sheet({
+  open,
+  onClose,
+  title,
+  trailing,
+  maxWidthClass = "max-w-[440px]",
+  children,
+}: SheetProps) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -38,7 +47,10 @@ export function Sheet({ open, onClose, title, trailing, children }: SheetProps) 
             exit={{ x: "110%", rotate: 2, opacity: 0.6 }}
             transition={{ type: "spring", stiffness: 260, damping: 28 }}
             style={{ transformOrigin: "bottom right" }}
-            className="relative z-10 flex h-full w-full max-w-[440px] flex-col overflow-hidden bg-canvas shadow-[0_30px_80px_-20px_rgba(0,0,0,0.45)] ring-1 ring-line sm:rounded-[28px]"
+            className={cn(
+              "relative z-10 flex h-full w-full flex-col overflow-hidden bg-canvas shadow-[0_30px_80px_-20px_rgba(0,0,0,0.45)] ring-1 ring-line sm:rounded-[28px]",
+              maxWidthClass,
+            )}
           >
             <header className="flex h-16 shrink-0 items-center justify-between px-5">
               <div className="flex items-baseline gap-2">

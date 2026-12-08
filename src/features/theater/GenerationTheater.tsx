@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { DagRibbon } from "./DagRibbon";
 import { StageSpotlight } from "./StageSpotlight";
 import { StepTimeline } from "./StepTimeline";
+import { WorkflowPlanBar } from "./WorkflowPlanBar";
 
 export function GenerationTheater() {
   const activeTask = useStudioStore(selectActiveTask);
@@ -43,11 +44,13 @@ export function GenerationTheater() {
   const statusDot =
     liveStatus === "succeeded"
       ? "bg-mint"
-      : liveStatus === "unknown"
-        ? "bg-warn"
-        : liveStatus === "failed"
-          ? "bg-danger"
-          : "bg-white/30";
+      : liveStatus === "awaiting_confirm"
+        ? "bg-lavender"
+        : liveStatus === "unknown"
+          ? "bg-warn"
+          : liveStatus === "failed"
+            ? "bg-danger"
+            : "bg-white/30";
 
   return (
     <section className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-stage text-white">
@@ -154,6 +157,8 @@ export function GenerationTheater() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        <WorkflowPlanBar />
 
         <StageSpotlight />
 

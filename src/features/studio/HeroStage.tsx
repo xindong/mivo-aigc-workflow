@@ -5,28 +5,28 @@ import { MANUS_EASE, cn } from "@/lib/utils";
 import { useStudioStore } from "@/store/studio-store";
 import {
   ArrowRight,
-  AudioLines,
   Box,
   Film,
   GitBranch,
   Image as ImageIcon,
   Sparkles,
+  Wand2,
   Zap,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { InspirationWall } from "./InspirationWall";
 
-const ROTATING = ["电影短片", "梦境画面", "环境声景", "3D 小物", "品牌海报"];
+const ROTATING = ["电影预告", "反转广告", "3D 角色", "番剧分镜", "品牌 VI"];
 
-type ModeKey = "auto" | "image" | "video" | "audio" | "model3d" | "flow";
+type ModeKey = "auto" | "image" | "video" | "model3d" | "tool" | "flow";
 
 const MODES: Array<{ key: ModeKey; label: string; Icon: typeof ImageIcon }> = [
   { key: "auto", label: "全能", Icon: Sparkles },
   { key: "image", label: "图片", Icon: ImageIcon },
   { key: "video", label: "视频", Icon: Film },
-  { key: "audio", label: "声音", Icon: AudioLines },
   { key: "model3d", label: "3D", Icon: Box },
+  { key: "tool", label: "工具", Icon: Wand2 },
   { key: "flow", label: "创作流", Icon: GitBranch },
 ];
 
@@ -34,7 +34,7 @@ function modeOf(target: TargetSelection): ModeKey {
   if (target.type === "auto") return "auto";
   if (target.type === "workflow") return "flow";
   const cap = CAPABILITY_PRESETS.find((c) => c.id === target.id);
-  if (!cap || cap.mediaKind === "llm") return "auto";
+  if (!cap || cap.mediaKind === "llm" || cap.mediaKind === "audio") return "auto";
   return cap.mediaKind;
 }
 
@@ -88,14 +88,14 @@ export function HeroStage() {
           initial={{ opacity: 0, y: -12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ type: "spring", stiffness: 260, damping: 20, delay: 0.05 }}
-          onClick={() => setTarget({ type: "capability", id: "video.seedance-2-5" })}
+          onClick={() => setTarget({ type: "workflow", id: "wf.cinema-json-storyboard" })}
           className="group mb-7 inline-flex items-center gap-2 rounded-full border border-line-strong bg-surface/70 py-1 pr-3 pl-1 text-[12px] text-ink-secondary shadow-sm backdrop-blur-md cursor-pointer"
         >
           <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-[10.5px] font-semibold text-canvas">
             <Zap className="size-3 fill-sun text-sun" strokeWidth={0} />
-            NEW
+            LIVE
           </span>
-          <span>Seedance 2.5 &amp; GPT Image 2.6 已上线</span>
+          <span>16 项 Mivo 真实能力 × 10 套复杂多步工作流已接入</span>
           <ArrowRight className="size-3.5 transition-transform duration-300 group-hover:translate-x-1" />
         </motion.button>
 
@@ -131,9 +131,9 @@ export function HeroStage() {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.7, delay: 0.6, ease: MANUS_EASE }}
-          className="mb-8 max-w-[480px] text-center text-[15px] leading-relaxed text-ink-secondary"
+          className="mb-8 max-w-[500px] text-center text-[15px] leading-relaxed text-ink-secondary"
         >
-          图像、视频、声音与 3D —— 告诉 Studio 你的想法，剩下的交给它。
+          Mivo 图像、视频、3D 与后期工具，配以你的自定义 LLM —— 一键驱动全链路多节点创作。
         </motion.p>
 
         {/* Mode dock */}
@@ -200,8 +200,8 @@ export function HeroStage() {
                 hidden: { opacity: 0, y: 8 },
                 show: { opacity: 1, y: 0 },
               }}
-              whileHover={{ y: -3 }}
-              transition={{ type: "spring", stiffness: 400, damping: 18 }}
+              whileHover={{ y: -2 }}
+              transition={{ type: "spring", stiffness: 400, damping: 22 }}
               onClick={() => void submitPrompt({ prompt: spark.prompt, target: spark.target })}
               className="group inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-surface/60 px-3.5 py-1.5 text-[12.5px] text-ink-secondary backdrop-blur-md transition-colors hover:border-ink/30 hover:bg-surface hover:text-ink cursor-pointer"
             >

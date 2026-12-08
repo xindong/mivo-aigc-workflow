@@ -15,6 +15,9 @@
     "check": "tsc --noEmit && biome check ."
   },
   "dependencies": {
+    "@miragari/aigc-router": "^0.5.0",
+    "@miragari/aigc-workflow": "^0.6.0",
+    "@miragari/async-exec": "^0.6.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.511.0",

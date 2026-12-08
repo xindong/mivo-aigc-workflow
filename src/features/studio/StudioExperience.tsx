@@ -1,8 +1,10 @@
 import { AmbientBackground } from "@/components/fx/Ambient";
 import { Segmented } from "@/components/ui/segmented";
+import { MivoAssetPickerSheet } from "@/features/assets/MivoAssetPickerSheet";
 import { HeaderBar } from "@/features/composer/HeaderBar";
 import { PromptComposer } from "@/features/composer/PromptComposer";
 import { KeysSheet } from "@/features/keys/KeysSheet";
+import { LogSheet } from "@/features/logs/LogSheet";
 import { GenerationTheater } from "@/features/theater/GenerationTheater";
 import { MANUS_EASE, cn } from "@/lib/utils";
 import { useStudioStore } from "@/store/studio-store";
@@ -95,6 +97,8 @@ export function StudioExperience() {
       </main>
 
       <KeysSheet />
+      <LogSheet />
+      <MivoAssetPickerSheet />
     </div>
   );
 }

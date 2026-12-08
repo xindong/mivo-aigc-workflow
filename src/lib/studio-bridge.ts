@@ -1,16 +1,32 @@
+import type { SlotInputValue, WorkflowSpec } from "@miragari/aigc-workflow";
+import type { MivoAuthGrant } from "./mivo-auth";
 import { CAPABILITY_PRESETS, WORKFLOW_PRESETS } from "./mock-catalog";
+import {
+  executePlannedRealWorkflow,
+  executeRealStudioRun,
+  rerunRealSingleStepReplay,
+  rerunRealWorkflowWithPins,
+  resumeRealWorkflowRun,
+  revisePlannedRealWorkflow,
+} from "./real-engine";
 import type {
   ArtifactOutput,
   AttachedAsset,
+  AutoWorkflowConfig,
   DagDisplayEdge,
   DagDisplayNode,
   FilledSlotAsset,
   LiveStatus,
+  LlmConnectionConfig,
+  MivoConnectionConfig,
   NodeTextOutput,
-  ProviderConfig,
+  PlannedWorkflowDraft,
+  SingleStepPinState,
   TargetSelection,
   TheaterStep,
+  WorkflowRunContext,
 } from "./studio-types";
+import { deriveDagDisplay } from "./workflows/helpers";
 
 export interface ExecutionCallbacks {
   onStatus: (status: LiveStatus, title: string) => void;
@@ -19,34 +35,87 @@ export interface ExecutionCallbacks {
   onStepUpsert: (step: TheaterStep) => void;
   onArtifact: (artifact: ArtifactOutput) => void;
   onTextOutput: (nodeId: string, output: NodeTextOutput) => void;
+  onRunId?: (runId: string) => void;
+  onPlanReady?: (draft: PlannedWorkflowDraft) => void;
+  onWorkflowContext?: (ctx: WorkflowRunContext) => void;
+  onSingleStepCompiled?: (pin: SingleStepPinState) => void;
 }
 
-/**
- * 未来接入 @miragari/async-exec + aigc-capabilities + aigc-router + aigc-workflow 的唯一桥接接口。
- * 当前阶段驱动真实多尺寸本地演示素材（图片/视频/音频）与 3D 占位；后续直接替换为真实 SDK 实现，零 UI 改动。
- */
 export interface StudioBridge {
   execute(
     input: {
+      demoMode: boolean;
       prompt: string;
       target: TargetSelection;
       params: Record<string, string>;
       assets: AttachedAsset[];
       slotAssets: FilledSlotAsset[];
+      autoWorkflow?: AutoWorkflowConfig;
+      forceSingleStep?: boolean;
+      mivo: MivoConnectionConfig;
+      llm: LlmConnectionConfig;
+      onMivoGrantRenewed?: (grant: MivoAuthGrant) => void;
     },
     cb: ExecutionCallbacks,
     signal: AbortSignal,
   ): Promise<void>;
-  resumeAfterUnknown(
-    nodes: DagDisplayNode[],
+  executePlannedWorkflow(
+    input: {
+      demoMode: boolean;
+      draft: PlannedWorkflowDraft;
+      mivo: MivoConnectionConfig;
+      llm: LlmConnectionConfig;
+      onMivoGrantRenewed?: (grant: MivoAuthGrant) => void;
+    },
     cb: ExecutionCallbacks,
     signal: AbortSignal,
   ): Promise<void>;
-  persistProviders(providers: ProviderConfig[]): void;
-  loadProviders(defaults: ProviderConfig[]): ProviderConfig[];
+  revisePlannedWorkflow(
+    input: {
+      demoMode: boolean;
+      draft: PlannedWorkflowDraft;
+      instruction: string;
+      mivo: MivoConnectionConfig;
+      llm: LlmConnectionConfig;
+      onMivoGrantRenewed?: (grant: MivoAuthGrant) => void;
+    },
+    cb: ExecutionCallbacks,
+    signal: AbortSignal,
+  ): Promise<PlannedWorkflowDraft>;
+  resumeAfterUnknown(
+    input: {
+      demoMode: boolean;
+      target: TargetSelection;
+      nodes: DagDisplayNode[];
+      engineRunId?: string;
+      plannedSpec?: WorkflowSpec;
+      mivo: MivoConnectionConfig;
+      llm: LlmConnectionConfig;
+      onMivoGrantRenewed?: (grant: MivoAuthGrant) => void;
+    },
+    cb: ExecutionCallbacks,
+    signal: AbortSignal,
+  ): Promise<void>;
+  rerunWithPins(
+    input: {
+      demoMode: boolean;
+      wfName: string;
+      prompt: string;
+      params: Record<string, string>;
+      slotAssets: FilledSlotAsset[];
+      nodes: DagDisplayNode[];
+      edges: DagDisplayEdge[];
+      workflowSpec?: WorkflowSpec;
+      resolvedSlots?: Record<string, SlotInputValue | undefined>;
+      singleStepPin?: SingleStepPinState;
+      mivo: MivoConnectionConfig;
+      llm: LlmConnectionConfig;
+      onMivoGrantRenewed?: (grant: MivoAuthGrant) => void;
+    },
+    cb: ExecutionCallbacks,
+    signal: AbortSignal,
+  ): Promise<void>;
 }
-
-const STORAGE_KEY = "aigc-studio.providers.v2";
 
 function clockNow(): string {
   return new Date().toLocaleTimeString("zh-CN", { hour12: false });
@@ -138,286 +207,388 @@ const DEMO_VIDEOS: DemoMediaItem[] = [
   },
 ];
 
-const DEMO_AUDIOS: DemoMediaItem[] = [
-  {
-    url: "/demo-assets/aud-voice.mp3",
-    ratio: "MP3",
-    dimensions: "4.4s · 44.1kHz",
-    durationSec: 4.4,
-    label: "角色配音对白",
-    fileName: "配音结果1.mp3",
-  },
-  {
-    url: "/demo-assets/aud-cyber.mp3",
-    ratio: "MP3",
-    dimensions: "1:37 · 立体声",
-    durationSec: 97.2,
-    label: "赛博街道氛围 BGM",
-    fileName: "晚上的赛博街道.mp3",
-  },
-  {
-    url: "/demo-assets/aud-punk.mp3",
-    ratio: "MP3",
-    dimensions: "0:32 · 节拍音轨",
-    durationSec: 32.5,
-    label: "朋克高燃转场",
-    fileName: "朋克音乐.mp3",
-  },
-  {
-    url: "/demo-assets/aud-piano.mp3",
-    ratio: "MP3",
-    dimensions: "2:00 · 钢琴配乐",
-    durationSec: 120.2,
-    label: "尾声宁静钢琴",
-    fileName: "宁静钢琴冥想.mp3",
-  },
-];
-
 const DEMO_MODELS: DemoMediaItem[] = [
   {
-    ratio: "GLB",
-    dimensions: "1.1 MB · 48.2k tris",
-    label: "高精度白模网格",
-    fileName: "693a9faa1870b1b18d12b277.glb",
+    ratio: "1:1",
+    dimensions: "1.1 MB · GLB",
+    label: "PBR 高精度网格",
+    fileName: "character-pbr-high.glb",
   },
   {
-    ratio: "GLB",
-    dimensions: "353 KB · 14.6k tris",
-    label: "轻量低模 LOD",
-    fileName: "69b7d6e88241e35071385134.glb",
+    ratio: "1:1",
+    dimensions: "1.4 MB · GLB",
+    label: "四边面重拓扑 LOD",
+    fileName: "character-quad-lod.glb",
   },
 ];
 
-function buildPlanFromTarget(target: TargetSelection): {
-  name: string;
+function pickDemoItemsForNode(
+  node: DagDisplayNode,
+  cursors: { img: number; vid: number; m3d: number },
+): DemoMediaItem[] {
+  const fallbackImg: DemoMediaItem = {
+    url: "/demo-assets/img-16x9.jpg",
+    ratio: "16:9",
+    dimensions: "1376×768",
+    label: "宽屏镜头",
+  };
+  const fallbackVid: DemoMediaItem = {
+    url: "/demo-assets/vid-16x9.mp4",
+    ratio: "16:9",
+    dimensions: "1280×720",
+    durationSec: 6.1,
+    label: "16:9 电影横屏",
+  };
+  const fallbackModel: DemoMediaItem = {
+    ratio: "1:1",
+    dimensions: "1.1 MB · GLB",
+    label: "PBR 高精度网格",
+    fileName: "character-pbr-high.glb",
+  };
+
+  if (node.capabilityId === "image.seedream-layer-separation") {
+    const out: DemoMediaItem[] = [];
+    for (let i = 0; i < 3; i++) {
+      const base = DEMO_IMAGES[cursors.img % DEMO_IMAGES.length] ?? fallbackImg;
+      cursors.img += 1;
+      out.push({
+        ...base,
+        label: i === 0 ? "前景图层 PNG" : i === 1 ? "主体图层 PNG" : "背景图层 PNG",
+      });
+    }
+    return out;
+  }
+  if (node.mediaKind === "video") {
+    const item = DEMO_VIDEOS[cursors.vid % DEMO_VIDEOS.length] ?? fallbackVid;
+    cursors.vid += 1;
+    return [item];
+  }
+  if (node.mediaKind === "model3d") {
+    const item = DEMO_MODELS[cursors.m3d % DEMO_MODELS.length] ?? fallbackModel;
+    cursors.m3d += 1;
+    return [item];
+  }
+  const item = DEMO_IMAGES[cursors.img % DEMO_IMAGES.length] ?? fallbackImg;
+  cursors.img += 1;
+  return [item];
+}
+
+function buildSandboxGraph(
+  prompt: string,
+  target: TargetSelection,
+): {
+  wfName: string;
   nodes: DagDisplayNode[];
   edges: DagDisplayEdge[];
+  llmFieldHints: Map<string, string[]>;
 } {
+  const llmFieldHints = new Map<string, string[]>();
+
   if (target.type === "workflow") {
     const wf = WORKFLOW_PRESETS.find((w) => w.id === target.id) ?? WORKFLOW_PRESETS[0];
     if (wf) {
+      for (const n of wf.spec.nodes) {
+        if (n.type === "llm" && n.outputFields?.length) {
+          llmFieldHints.set(
+            n.id,
+            n.outputFields.map((f) => `${f.name}（${f.description ?? "结构化字段"}）`),
+          );
+        }
+      }
       return {
-        name: wf.name,
-        nodes: wf.nodes.map((n) => ({ ...n, status: "queued", elapsedMs: undefined })),
+        wfName: wf.name,
+        nodes: wf.nodes.map((n) => ({ ...n, status: "queued" })),
         edges: wf.edges,
+        llmFieldHints,
       };
     }
   }
+
   if (target.type === "capability") {
     const cap = CAPABILITY_PRESETS.find((c) => c.id === target.id) ?? CAPABILITY_PRESETS[0];
     if (cap) {
       return {
-        name: cap.name,
+        wfName: cap.name,
         nodes: [
           { id: "start", kind: "start", title: "输入", col: 0, status: "queued" },
           {
-            id: "step_single",
+            id: "route",
+            kind: "llm",
+            title: "参数编译",
+            mediaKind: "llm",
+            col: 1,
+            status: "queued",
+          },
+          {
+            id: "gen",
             kind: "generate",
             title: cap.name,
             capabilityId: cap.id,
             mediaKind: cap.mediaKind,
-            pinned: true,
-            col: 1,
+            col: 2,
             status: "queued",
           },
-          { id: "end", kind: "end", title: "输出", col: 2, status: "queued" },
+          { id: "end", kind: "end", title: "产物", col: 3, status: "queued" },
         ],
         edges: [
-          { id: "s1", from: "start", to: "step_single" },
-          { id: "s2", from: "step_single", to: "end" },
+          { id: "e1", from: "start", to: "route" },
+          { id: "e2", from: "route", to: "gen" },
+          { id: "e3", from: "gen", to: "end" },
         ],
+        llmFieldHints,
       };
     }
   }
 
-  const autoWf = WORKFLOW_PRESETS[0];
+  // Auto mode: infer capability from prompt keywords
+  const lower = prompt.toLowerCase();
+  const inferredCap =
+    lower.includes("3d") || lower.includes("模型") || lower.includes("glb")
+      ? CAPABILITY_PRESETS.find((c) => c.id === "model3d.tripo")
+      : lower.includes("视频") || lower.includes("短片") || lower.includes("推镜")
+        ? CAPABILITY_PRESETS.find((c) => c.id === "video.seedance-2.5")
+        : lower.includes("抠图") || lower.includes("去背景")
+          ? CAPABILITY_PRESETS.find((c) => c.id === "tool.remove-background")
+          : lower.includes("超清") || lower.includes("放大")
+            ? CAPABILITY_PRESETS.find((c) => c.id === "tool.super-resolution")
+            : CAPABILITY_PRESETS.find((c) => c.id === "image.seedream");
+
+  const cap = inferredCap ?? {
+    id: "image.seedream",
+    name: "Seedream 5.5",
+    mediaKind: "image" as const,
+  };
   return {
-    name: autoWf?.name ?? "全模态制片管线",
-    nodes: (autoWf?.nodes ?? []).map((n) => ({ ...n, status: "queued", elapsedMs: undefined })),
-    edges: autoWf?.edges ?? [],
+    wfName: `智能路由 · ${cap.name}`,
+    nodes: [
+      { id: "start", kind: "start", title: "输入", col: 0, status: "queued" },
+      { id: "route", kind: "llm", title: "智能路由", mediaKind: "llm", col: 1, status: "queued" },
+      {
+        id: "gen",
+        kind: "generate",
+        title: cap.name,
+        capabilityId: cap.id,
+        mediaKind: cap.mediaKind,
+        col: 2,
+        status: "queued",
+      },
+      { id: "end", kind: "end", title: "产物", col: 3, status: "queued" },
+    ],
+    edges: [
+      { id: "e1", from: "start", to: "route" },
+      { id: "e2", from: "route", to: "gen" },
+      { id: "e3", from: "gen", to: "end" },
+    ],
+    llmFieldHints,
   };
 }
 
-function pickItemsForNode(
-  node: DagDisplayNode,
-  cursors: { img: number; vid: number; aud: number; m3d: number },
-): DemoMediaItem[] {
-  // 按节点类型产出不固定 1~4 个结果，覆盖所有比例
-  if (node.id === "gen_concepts") {
-    return DEMO_IMAGES.slice(0, 4); // 4 张：21:9, 16:9, 1:1, 9:21
-  }
-  if (node.id === "gen_scenes") {
-    return DEMO_IMAGES.slice(4, 7); // 3 张：3:1, 4:3, 3:4
-  }
-  if (node.id === "gen_videos") {
-    return DEMO_VIDEOS.slice(0, 4); // 4 段：16:9, 9:16, 1:1, 3:4
-  }
-  if (node.id === "gen_audio") {
-    return DEMO_AUDIOS.slice(0, 3); // 3 段真实音频
-  }
-  if (node.id === "gen_3d") {
-    return DEMO_MODELS.slice(0, 2); // 2 个 3D 占位
-  }
-
-  // 其余工作流 / 单能力节点按 1~4 随机数量抽取真实多尺寸素材
-  const count =
-    node.mediaKind === "model3d"
-      ? 1 + (cursors.m3d % 2)
-      : node.mediaKind === "audio"
-        ? 2
-        : node.mediaKind === "video"
-          ? 2 + (cursors.vid % 2)
-          : 2 + (cursors.img % 3); // 2~4
-
-  const pool =
-    node.mediaKind === "video"
-      ? DEMO_VIDEOS
-      : node.mediaKind === "audio"
-        ? DEMO_AUDIOS
-        : node.mediaKind === "model3d"
-          ? DEMO_MODELS
-          : DEMO_IMAGES;
-
-  const picked: DemoMediaItem[] = [];
-  for (let i = 0; i < count; i += 1) {
-    const idx =
-      node.mediaKind === "video"
-        ? cursors.vid++
-        : node.mediaKind === "audio"
-          ? cursors.aud++
-          : node.mediaKind === "model3d"
-            ? cursors.m3d++
-            : cursors.img++;
-    const item = pool[idx % pool.length];
-    if (item) picked.push(item);
-  }
-  return picked;
+function looksLikeMultiStepPrompt(prompt: string): boolean {
+  const text = prompt.trim();
+  if (!text) return false;
+  return /先.{1,20}(再|然后|接着|最后)|生成.{1,16}[，,、和与].{0,6}(再|在)?生成|再(把|让|将|生成|转|做|合|拍)|然后.{1,18}(玩|合成|视频|3d|放大|抠图|生图)|步骤|多步|工作流|分镜/.test(
+    text,
+  );
 }
 
-export function createUiPreviewBridge(): StudioBridge {
+function buildSandboxPlannedSpec(prompt: string): WorkflowSpec {
+  const hasVideo = /视频|玩耍|动起来|短片|镜头|运镜|动画/i.test(prompt);
+  const has3d = /3d|模型|手办|glb/i.test(prompt);
+  const finalKind = hasVideo ? "video" : has3d ? "model3d" : "image";
   return {
-    async execute({ prompt, target, params, slotAssets }, cb, signal) {
-      // TODO(sdk): 替换为 @miragari/aigc-router + @miragari/aigc-workflow 真实执行管线
-      cb.onStatus("planning", "正在解析输入槽位与编排链路…");
-      const rawPlan = buildPlanFromTarget(target);
-      // 响应「3D 建模 = 仅 2D 链路」选项，动态裁剪 3D 节点
-      const skip3d = params.asset3d === "仅 2D 链路";
-      const plan = skip3d
-        ? {
-            ...rawPlan,
-            nodes: rawPlan.nodes.filter((n) => n.id !== "gen_3d"),
-            edges: rawPlan.edges.filter((e) => e.from !== "gen_3d" && e.to !== "gen_3d"),
-          }
-        : rawPlan;
-      cb.onDagInit(plan.name, plan.nodes, plan.edges);
+    format: "aigc-workflow",
+    version: 1,
+    meta: {
+      id: `wf.auto-${Date.now().toString(36)}`,
+      name: hasVideo
+        ? "动态编排 · 并行生图转视频流"
+        : has3d
+          ? "动态编排 · 角色设定转 3D 资产流"
+          : "动态编排 · 多阶段创作流",
+      version: "1.0.0",
+      summary: `基于「${prompt.slice(0, 48)}」自动规划的多步工作流（沙箱预演）`,
+    },
+    slots: [{ name: "prompt", kind: "text", label: "创作描述", required: true }],
+    nodes: [
+      { id: "start", type: "start", title: "输入" },
+      {
+        id: "plan_prompts",
+        type: "llm",
+        mode: "json",
+        title: "拆解多步分镜词",
+        prompt: "将用户多步描述拆解为主体 A、主体 B 与合成镜头提示词：{{start.slots.prompt}}",
+        outputFields: [
+          { name: "subject_a", description: "主体 A 精修提示词" },
+          { name: "subject_b", description: "主体 B 精修提示词" },
+          { name: "final_prompt", description: "最终融合/动态镜头提示词" },
+        ],
+      },
+      {
+        id: "gen_a",
+        type: "generate",
+        title: "并行生图 · 主体 A",
+        prompt: "{{plan_prompts.fields.subject_a}}",
+        target: "image.seedream",
+        outputKind: "image",
+      },
+      {
+        id: "gen_b",
+        type: "generate",
+        title: "并行生图 · 主体 B",
+        prompt: "{{plan_prompts.fields.subject_b}}",
+        target: "image.nano-banana",
+        outputKind: "image",
+      },
+      {
+        id: "gen_final",
+        type: "generate",
+        title: hasVideo ? "联动视频合成" : has3d ? "3D 网格建模" : "终稿融合精修",
+        prompt: "{{plan_prompts.fields.final_prompt}}",
+        target: hasVideo ? "video.seedance-2.5" : has3d ? "model3d.tripo" : "image.seedream",
+        outputKind: finalKind,
+        assetBindings: [
+          { source: "{{gen_a.outputs.0}}", roleHint: "主体 A 参考" },
+          { source: "{{gen_b.outputs.0}}", roleHint: "主体 B 参考" },
+        ],
+      },
+      { id: "end", type: "end", title: "产物" },
+    ],
+    edges: [
+      { from: "start", to: "plan_prompts" },
+      { from: "plan_prompts", to: "gen_a" },
+      { from: "plan_prompts", to: "gen_b" },
+      { from: "gen_a", to: "gen_final" },
+      { from: "gen_b", to: "gen_final" },
+      { from: "gen_final", to: "end" },
+    ],
+    outputs: [{ name: "final", source: "{{gen_final.outputs}}", kind: finalKind }],
+  };
+}
 
-      const paramValues = Object.values(params).filter(Boolean);
-      const prepSummary = [
-        slotAssets.length > 0 ? `已备 ${slotAssets.length} 份素材` : "",
-        paramValues.length > 0 ? paramValues.join(" · ") : "",
-        prompt ? prompt.slice(0, 48) : "",
-      ]
-        .filter(Boolean)
-        .join(" / ");
+async function runSandboxNodes(
+  graph: {
+    wfName: string;
+    nodes: DagDisplayNode[];
+    edges: DagDisplayEdge[];
+    llmFieldHints: Map<string, string[]>;
+  },
+  input: {
+    prompt: string;
+    params: Record<string, string>;
+    slotAssets: FilledSlotAsset[];
+    llmModel: string;
+  },
+  cb: ExecutionCallbacks,
+  signal: AbortSignal,
+): Promise<void> {
+  const { wfName, nodes, edges, llmFieldHints } = graph;
+  cb.onDagInit(wfName, nodes, edges);
+  cb.onStatus("planning", `沙箱预演 · 规划「${wfName}」…`);
+  await sleep(220, signal);
 
-      cb.onStepUpsert({
-        id: "step-route",
-        nodeId: "start",
-        title: target.type === "auto" ? "智能路由选型" : `装载 ${plan.name}`,
-        tag: target.type === "auto" ? "ROUTER" : slotAssets.length > 0 ? "SLOTS READY" : "PRESET",
-        status: "running",
-        detail: prepSummary || "按默认预设启动管线",
-      });
+  cb.onNodePatch("start", { status: "succeeded", elapsedMs: 6 });
 
-      await sleep(420, signal);
+  const cursors = {
+    img: Math.floor(Math.random() * DEMO_IMAGES.length),
+    vid: Math.floor(Math.random() * DEMO_VIDEOS.length),
+    m3d: 0,
+  };
+  let artIdx = Math.floor(Math.random() * ART_PALETTES.length);
 
-      cb.onNodePatch("start", { status: "succeeded", elapsedMs: 12 });
-      cb.onStepUpsert({
-        id: "step-route",
-        nodeId: "start",
-        title: target.type === "auto" ? `已路由至 ${plan.name}` : `已装载 ${plan.name}`,
-        tag: paramValues.length > 0 ? paramValues.slice(0, 2).join(" · ") : "VALIDATED",
-        status: "succeeded",
-        latencyMs: 260,
-        detail: prepSummary || undefined,
-      });
+  // 按拓扑列 col 分组并发执行，真实还原 DAG 扇出与汇聚节奏
+  const maxCol = Math.max(...nodes.map((n) => n.col));
+  for (let col = 1; col <= maxCol; col++) {
+    const colNodes = nodes.filter((n) => n.col === col && n.kind !== "start" && n.kind !== "end");
+    if (colNodes.length === 0) continue;
 
-      const workNodes = plan.nodes.filter((n) => n.kind !== "start" && n.kind !== "end");
-      let artIdx = Math.floor(Math.random() * ART_PALETTES.length);
-      const cursors = { img: 0, vid: 0, aud: 0, m3d: 0 };
+    cb.onStatus(
+      "running",
+      colNodes.length > 1
+        ? `沙箱并发执行 ${colNodes.length} 个节点…`
+        : `沙箱执行 · ${colNodes[0]?.title ?? ""}`,
+    );
 
-      for (const node of workNodes) {
-        cb.onStatus("running", `${node.title} · ${node.capabilityId ?? node.kind}`);
+    await Promise.all(
+      colNodes.map(async (node, idx) => {
         cb.onNodePatch(node.id, { status: "running" });
         cb.onStepUpsert({
           id: `step-${node.id}`,
           nodeId: node.id,
           title: node.title,
-          tag: node.pinned ? "0-LLM PIN" : (node.capabilityId ?? node.kind).toUpperCase(),
+          tag: node.kind === "llm" ? `${input.llmModel} (沙箱)` : (node.capabilityId ?? node.kind),
           status: "running",
-          pinned: node.pinned,
-          detail:
-            node.kind === "llm"
-              ? "拆解镜头语言、多画幅构图与音画节奏…"
-              : node.mediaKind === "model3d"
-                ? "重建 3D 网格拓扑与 PBR 材质贴图（占位预览）…"
-                : node.mediaKind === "audio"
-                  ? "合成角色配音、立体声环境音与节拍轨…"
-                  : node.pinned
-                    ? "跳过 LLM 规划 · 直接参数校验提交"
-                    : "编译参数并通过本地 Schema 校验",
+          detail: node.kind === "llm" ? "生成结构化分镜与提示词…" : "模拟 Mivo x-mivo 轮询中…",
         });
 
         const t0 = performance.now();
-        await sleep(620, signal);
+        await sleep(380 + idx * 140 + Math.floor(Math.random() * 220), signal);
         const elapsedMs = Math.round(performance.now() - t0);
 
         cb.onNodePatch(node.id, { status: "succeeded", elapsedMs });
 
         if (node.kind === "llm") {
-          const styleLine = params.style ? `美术风格「${params.style}」` : "电影级光影";
-          const pacingLine = params.pacing ? `镜头节奏「${params.pacing}」` : "克制慢推";
-          const slotLine =
-            slotAssets.length > 0
-              ? `参考资产：${slotAssets.map((s) => `${s.slotLabel}（${s.name}）`).join("、")}`
-              : "无外置参考资产，由模型自由构想";
-
+          const hints = llmFieldHints.get(node.id) ?? [];
+          const paramsLine = Object.entries(input.params)
+            .map(([k, v]) => `${k}=${v}`)
+            .join(" · ");
+          const slotsLine = input.slotAssets.map((s) => `${s.slotLabel}:${s.name}`).join(" / ");
           cb.onStepUpsert({
             id: `step-${node.id}`,
             nodeId: node.id,
             title: node.title,
-            tag: node.capabilityId ?? node.kind,
+            tag: `${input.llmModel} (沙箱)`,
             status: "succeeded",
             latencyMs: elapsedMs,
-            detail: "已输出 4 镜分镜脚本与多画幅构图提示词",
+            detail: hints.length
+              ? `已输出 ${hints.length} 个结构化下游字段`
+              : "意图与协议参数编译就绪",
           });
           cb.onTextOutput(node.id, {
-            title: node.title,
-            model: node.capabilityId ?? "llm",
+            title: `${node.title}（沙箱预览）`,
+            model: `${input.llmModel || "自定义 LLM"} · Sandbox`,
             createdAt: clockNow(),
             content: [
-              `导演指令：${prompt || `（零 Prompt 选项驱动 · ${styleLine} / ${pacingLine}）`}`,
-              `• ${slotLine}`,
-              `• 视觉定妆（${params.aspect ?? "21:9 / 16:9 / 1:1 / 9:21"}）：沿用${styleLine}，兼顾横屏电影与竖屏流媒体裁切安全区。`,
-              skip3d
-                ? "• 2D 快速链路：已按选项跳过 3D 建模，直接进入多画幅场景精绘与镜头合成。"
-                : "• 3D 主角资产（GLB）：导出高模白模与低模 LOD，供下游镜头保持跨视角结构一致。",
-              `• 镜头与音景：采用${pacingLine}，人声对白居干声前景，氛围音轨铺底。`,
-            ].join("\n"),
+              `工作流：${wfName}`,
+              input.prompt.trim()
+                ? `创意输入：${input.prompt.trim()}`
+                : "驱动模式：素材 + 选项驱动",
+              slotsLine ? `素材绑定：${slotsLine}` : "",
+              paramsLine ? `选项参数：${paramsLine}` : "",
+              hints.length
+                ? `\n结构化输出字段：\n${hints.map((h) => `• ${h}`).join("\n")}`
+                : "\n已编译为 Mivo 标准协议参数并派发至下游节点。",
+              "\n提示：在右上角「Keys」配好 Mivo + LLM 并切换为「直连」即可发起真实推理与生成。",
+            ]
+              .filter(Boolean)
+              .join("\n"),
           });
+          return;
         }
 
         if (node.kind === "generate") {
-          const items = pickItemsForNode(node, cursors);
+          const items = pickDemoItemsForNode(node, cursors);
+          cb.onNodePatch(node.id, {
+            pinnable: true,
+            ...(node.pinned
+              ? {
+                  pinned: true,
+                  pinnedAddress: node.pinnedAddress ?? node.capabilityId ?? "sandbox.pinned",
+                }
+              : {}),
+          });
           cb.onStepUpsert({
             id: `step-${node.id}`,
             nodeId: node.id,
             title: node.title,
-            tag: node.capabilityId ?? node.kind,
+            tag: node.pinned
+              ? (node.pinnedAddress ?? node.capabilityId ?? "0-LLM PIN")
+              : (node.capabilityId ?? node.kind),
             status: "succeeded",
             latencyMs: elapsedMs,
             pinned: node.pinned,
-            detail: `已产出 ${items.length} 项（${items.map((x) => x.ratio).join(" / ")}）`,
+            detail: node.pinned
+              ? `0-LLM 固化直连（沙箱）· 产出 ${items.length} 项（${items.map((x) => x.ratio).join(" / ")}）`
+              : `沙箱产出 ${items.length} 项（${items.map((x) => x.ratio).join(" / ")}）`,
           });
 
           for (const item of items) {
@@ -429,7 +600,7 @@ export function createUiPreviewBridge(): StudioBridge {
             cb.onArtifact({
               id: crypto.randomUUID(),
               nodeId: node.id,
-              title: items.length > 1 ? `${node.title} · ${item.label}` : `${node.title}`,
+              title: items.length > 1 ? `${node.title} · ${item.label}` : node.title,
               kind:
                 node.mediaKind === "video"
                   ? "video"
@@ -443,7 +614,7 @@ export function createUiPreviewBridge(): StudioBridge {
               createdAt: clockNow(),
               palette: swatch.palette,
               accent: swatch.accent,
-              variantLabel: items.length > 1 ? item.ratio : undefined,
+              variantLabel: items.length > 1 ? item.label : undefined,
               mediaUrl: item.url,
               dimensions: item.dimensions,
               durationSec: item.durationSec,
@@ -451,16 +622,256 @@ export function createUiPreviewBridge(): StudioBridge {
             });
           }
         }
+      }),
+    );
+  }
+
+  cb.onNodePatch("end", { status: "succeeded", elapsedMs: 6 });
+  cb.onStatus("succeeded", "沙箱预演完成");
+}
+
+async function executeSandboxPreview(
+  input: {
+    prompt: string;
+    target: TargetSelection;
+    params: Record<string, string>;
+    assets: AttachedAsset[];
+    slotAssets: FilledSlotAsset[];
+    autoWorkflow?: AutoWorkflowConfig;
+    forceSingleStep?: boolean;
+    llmModel: string;
+  },
+  cb: ExecutionCallbacks,
+  signal: AbortSignal,
+): Promise<void> {
+  if (
+    input.target.type === "auto" &&
+    input.autoWorkflow?.enabled &&
+    !input.forceSingleStep &&
+    looksLikeMultiStepPrompt(input.prompt)
+  ) {
+    cb.onStatus("planning", "沙箱预演 · 检测到多步需求，正在规划工作流 DAG…");
+    await sleep(360, signal);
+    const spec = buildSandboxPlannedSpec(input.prompt);
+    const derived = deriveDagDisplay(spec);
+    const nodes = derived.nodes.map((n) =>
+      n.id === "start" ? { ...n, status: "succeeded" as const, elapsedMs: 6 } : n,
+    );
+    const workCount = nodes.filter((n) => n.kind !== "start" && n.kind !== "end").length;
+    const draft: PlannedWorkflowDraft = {
+      spec,
+      summary: `已自动拆解为 ${workCount} 步多节点工作流（并行主体生成 + 联动合成）`,
+      initialSlots: { prompt: input.prompt.trim() },
+      originalPrompt: input.prompt,
+      assets: input.assets,
+      params: input.params,
+      isSandbox: true,
+    };
+
+    cb.onDagInit(spec.meta.name, nodes, derived.edges);
+    cb.onPlanReady?.(draft);
+    cb.onStepUpsert({
+      id: "step-plan",
+      nodeId: "start",
+      title: `已生成 ${workCount} 步工作流 · ${spec.meta.name}`,
+      tag: "AUTO WORKFLOW (沙箱)",
+      status: "succeeded",
+      latencyMs: 360,
+      detail: draft.summary,
+    });
+
+    if (input.autoWorkflow.executionMode === "confirm") {
+      cb.onStatus("awaiting_confirm", `已规划 ${workCount} 步工作流 · 请确认后执行`);
+      return;
+    }
+
+    await runSandboxNodes(
+      { wfName: spec.meta.name, nodes, edges: derived.edges, llmFieldHints: new Map() },
+      input,
+      cb,
+      signal,
+    );
+    return;
+  }
+
+  const graph = buildSandboxGraph(input.prompt, input.target);
+  await runSandboxNodes(graph, input, cb, signal);
+}
+
+export function createStudioBridge(): StudioBridge {
+  return {
+    async execute(input, cb, signal) {
+      if (input.demoMode) {
+        await executeSandboxPreview(
+          {
+            prompt: input.prompt,
+            target: input.target,
+            params: input.params,
+            assets: input.assets,
+            slotAssets: input.slotAssets,
+            autoWorkflow: input.autoWorkflow,
+            forceSingleStep: input.forceSingleStep,
+            llmModel: input.llm.modelId || "custom-llm",
+          },
+          cb,
+          signal,
+        );
+        return;
       }
 
-      cb.onNodePatch("end", { status: "succeeded", elapsedMs: 6 });
-      cb.onStatus("succeeded", "全部生成完成");
+      await executeRealStudioRun(
+        {
+          prompt: input.prompt,
+          target: input.target,
+          params: input.params,
+          assets: input.assets,
+          slotAssets: input.slotAssets,
+          autoWorkflow: input.autoWorkflow,
+          forceSingleStep: input.forceSingleStep,
+          mivo: input.mivo,
+          llm: input.llm,
+          onMivoGrantRenewed: input.onMivoGrantRenewed,
+        },
+        cb,
+        signal,
+      );
     },
 
-    async resumeAfterUnknown(nodes, cb, signal) {
-      // TODO(sdk): 替换为 executor.resolve() + #resume 续跑
+    async executePlannedWorkflow(input, cb, signal) {
+      if (input.demoMode || input.draft.isSandbox) {
+        const derived = deriveDagDisplay(input.draft.spec);
+        const nodes = derived.nodes.map((n) => ({ ...n, status: "queued" as const }));
+        await runSandboxNodes(
+          {
+            wfName: input.draft.spec.meta.name || "动态规划工作流",
+            nodes,
+            edges: derived.edges,
+            llmFieldHints: new Map(),
+          },
+          {
+            prompt: input.draft.originalPrompt,
+            params: input.draft.params,
+            slotAssets: [],
+            llmModel: input.llm.modelId || "custom-llm",
+          },
+          cb,
+          signal,
+        );
+        return;
+      }
+
+      await executePlannedRealWorkflow(
+        {
+          draft: input.draft,
+          mivo: input.mivo,
+          llm: input.llm,
+          onMivoGrantRenewed: input.onMivoGrantRenewed,
+        },
+        cb,
+        signal,
+      );
+    },
+
+    async revisePlannedWorkflow(input, cb, signal) {
+      if (input.demoMode || input.draft.isSandbox) {
+        cb.onStatus("planning", "沙箱预演 · 正在按你的要求微调流程…");
+        await sleep(320, signal);
+        const addedId = `extra_${Date.now().toString(36).slice(-3)}`;
+        const prevEnds = input.draft.spec.edges.filter((e) => e.to === "end").map((e) => e.from);
+        const nextSpec: WorkflowSpec = {
+          ...input.draft.spec,
+          nodes: [
+            ...input.draft.spec.nodes.filter((n) => n.id !== "end"),
+            {
+              id: addedId,
+              type: "generate",
+              title: /超清|放大/i.test(input.instruction)
+                ? "即梦智能超清"
+                : /抠图|去背/i.test(input.instruction)
+                  ? "智能抠图分层"
+                  : `追加节点：${input.instruction.slice(0, 12)}`,
+              prompt: input.instruction,
+              target: /超清|放大/i.test(input.instruction)
+                ? "tool.super-resolution"
+                : /抠图|去背/i.test(input.instruction)
+                  ? "tool.remove-background"
+                  : "image.seedream",
+              outputKind: "image",
+            },
+            { id: "end", type: "end", title: "产物" },
+          ],
+          edges: [
+            ...input.draft.spec.edges.filter((e) => e.to !== "end"),
+            ...prevEnds.map((from) => ({ from, to: addedId })),
+            { from: addedId, to: "end" },
+          ],
+        };
+        const derived = deriveDagDisplay(nextSpec);
+        const nodes = derived.nodes.map((n) =>
+          n.id === "start" ? { ...n, status: "succeeded" as const, elapsedMs: 6 } : n,
+        );
+        const workCount = nodes.filter((n) => n.kind !== "start" && n.kind !== "end").length;
+        const nextDraft: PlannedWorkflowDraft = {
+          ...input.draft,
+          spec: nextSpec,
+          summary: `已按「${input.instruction.trim()}」调整流程（现共 ${workCount} 步）`,
+        };
+        cb.onDagInit(nextSpec.meta.name, nodes, derived.edges);
+        cb.onPlanReady?.(nextDraft);
+        cb.onStepUpsert({
+          id: `step-revise-${Date.now()}`,
+          nodeId: "start",
+          title: `已微调工作流（${workCount} 步）`,
+          tag: "REVISED (沙箱)",
+          status: "succeeded",
+          latencyMs: 320,
+          detail: nextDraft.summary,
+        });
+        cb.onStatus("awaiting_confirm", `流程已更新（${workCount} 步）· 请确认后执行`);
+        return nextDraft;
+      }
+
+      return revisePlannedRealWorkflow(
+        {
+          draft: input.draft,
+          instruction: input.instruction,
+          mivo: input.mivo,
+          llm: input.llm,
+          onMivoGrantRenewed: input.onMivoGrantRenewed,
+        },
+        cb,
+        signal,
+      );
+    },
+
+    async resumeAfterUnknown(input, cb, signal) {
+      if (
+        !input.demoMode &&
+        input.engineRunId &&
+        (input.target.type === "workflow" || input.plannedSpec)
+      ) {
+        const unknownIds = input.nodes.filter((n) => n.status === "unknown").map((n) => n.id);
+        await resumeRealWorkflowRun(
+          {
+            workflowId:
+              input.target.type === "workflow"
+                ? input.target.id
+                : (input.plannedSpec?.meta.id ?? "auto-workflow"),
+            runId: input.engineRunId,
+            unknownNodeIds: unknownIds,
+            plannedSpec: input.plannedSpec,
+            mivo: input.mivo,
+            llm: input.llm,
+            onMivoGrantRenewed: input.onMivoGrantRenewed,
+          },
+          cb,
+          signal,
+        );
+        return;
+      }
+
       cb.onStatus("running", "人工放行 · 正在从断点续跑…");
-      const pending = nodes.filter((n) => n.status === "unknown" || n.status === "queued");
+      const pending = input.nodes.filter((n) => n.status === "unknown" || n.status === "queued");
       for (const node of pending) {
         if (node.kind === "start" || node.kind === "end") continue;
         cb.onNodePatch(node.id, { status: "running" });
@@ -472,7 +883,7 @@ export function createUiPreviewBridge(): StudioBridge {
           status: "running",
         });
         const t0 = performance.now();
-        await sleep(640, signal);
+        await sleep(520, signal);
         const elapsedMs = Math.round(performance.now() - t0);
         cb.onNodePatch(node.id, { status: "succeeded", elapsedMs });
         cb.onStepUpsert({
@@ -488,32 +899,62 @@ export function createUiPreviewBridge(): StudioBridge {
       cb.onStatus("succeeded", "断点续跑完成");
     },
 
-    persistProviders(providers) {
-      try {
-        window.localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify(
-            providers.map((p) => ({ id: p.id, apiKey: p.apiKey, baseUrl: p.baseUrl })),
-          ),
-        );
-      } catch {
-        // Ignore storage restrictions
+    async rerunWithPins(input, cb, signal) {
+      if (!input.demoMode) {
+        if (input.workflowSpec) {
+          await rerunRealWorkflowWithPins(
+            {
+              spec: input.workflowSpec,
+              wfName: input.wfName,
+              slots: input.resolvedSlots,
+              mivo: input.mivo,
+              llm: input.llm,
+              onMivoGrantRenewed: input.onMivoGrantRenewed,
+            },
+            cb,
+            signal,
+          );
+          return;
+        }
+        if (input.singleStepPin?.pinned) {
+          await rerunRealSingleStepReplay(
+            {
+              pin: input.singleStepPin,
+              title: input.wfName,
+              mivo: input.mivo,
+              llm: input.llm,
+              onMivoGrantRenewed: input.onMivoGrantRenewed,
+            },
+            cb,
+            signal,
+          );
+          return;
+        }
+        throw new Error("请先固化至少一个已成功的生成节点后再执行 0-LLM 重跑");
       }
-    },
 
-    loadProviders(defaults) {
-      try {
-        const raw = window.localStorage.getItem(STORAGE_KEY);
-        if (!raw) return defaults;
-        const parsed = JSON.parse(raw) as Array<{ id: string; apiKey?: string; baseUrl?: string }>;
-        const byId = new Map(parsed.map((item) => [item.id, item]));
-        return defaults.map((p) => {
-          const hit = byId.get(p.id);
-          return hit ? { ...p, apiKey: hit.apiKey ?? "", baseUrl: hit.baseUrl ?? "" } : p;
-        });
-      } catch {
-        return defaults;
-      }
+      // 沙箱预演：按当前 Pin 节点模拟 0-LLM 重跑
+      const resetNodes: DagDisplayNode[] = input.nodes.map((n) => ({
+        ...n,
+        status: "queued" as const,
+        elapsedMs: undefined,
+      }));
+      await runSandboxNodes(
+        {
+          wfName: `${input.wfName} · 0-LLM 重跑`,
+          nodes: resetNodes,
+          edges: input.edges,
+          llmFieldHints: new Map(),
+        },
+        {
+          prompt: input.prompt,
+          params: input.params,
+          slotAssets: input.slotAssets,
+          llmModel: input.llm.modelId || "custom-llm",
+        },
+        cb,
+        signal,
+      );
     },
   };
 }

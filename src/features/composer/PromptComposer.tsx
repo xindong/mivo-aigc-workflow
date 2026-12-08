@@ -4,12 +4,14 @@ import {
   getActiveWorkflow,
   getMissingRequiredSlots,
   getPromptMode,
+  getSubmitValidation,
   getTargetLabel,
   useStudioStore,
 } from "@/store/studio-store";
 import {
   ArrowUp,
   ChevronDown,
+  Cloud,
   GitBranch,
   ImagePlus,
   Layers,
@@ -75,14 +77,18 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
   const {
     prompt,
     target,
+    autoWorkflow,
     quickParams,
     slotValues,
     attachments,
     setPrompt,
     setTarget,
+    setAutoWorkflowEnabled,
+    setAutoWorkflowMode,
     setQuickParam,
     addAttachment,
     removeAttachment,
+    openMivoPicker,
     submitPrompt,
   } = useStudioStore();
 
@@ -115,7 +121,13 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
   const hasWfPrep = Boolean(activeWf && (wfSlots.length > 0 || wfOptions.length > 0));
   const filledSlotCount = wfSlots.filter((s) => Boolean(slotValues[s.key])).length;
 
-  const canSubmit = promptMode === "required" ? hasText : missingSlots.length === 0;
+  const submitValidation = getSubmitValidation({
+    target,
+    prompt,
+    slotValues,
+    quickParams,
+  });
+  const canSubmit = submitValidation.canSubmit;
 
   const typed = useTypewriter(
     HERO_PHRASES,
@@ -129,7 +141,12 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
-        addAttachment({ id: crypto.randomUUID(), name: file.name, previewUrl: reader.result });
+        addAttachment({
+          id: crypto.randomUUID(),
+          name: file.name,
+          previewUrl: reader.result,
+          source: "upload",
+        });
       }
     };
     reader.readAsDataURL(file);
@@ -149,14 +166,13 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
     }
   };
 
-  const submitLabel =
-    missingSlots.length > 0
-      ? `请放入${missingSlots[0]?.label}`
-      : promptMode === "none"
-        ? "一键开拍"
-        : activeWf
-          ? "启动管线"
-          : "生成";
+  const submitLabel = !submitValidation.canSubmit
+    ? (submitValidation.reason ?? "请补齐必填项")
+    : promptMode === "none"
+      ? "一键开拍"
+      : activeWf
+        ? "启动管线"
+        : "生成";
 
   const optionPreview = wfOptions
     .slice(0, 2)
@@ -260,6 +276,11 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
                       alt={asset.name}
                       className="size-12 rounded-md object-cover shadow-md ring-1 ring-line"
                     />
+                    {asset.source === "mivo" && (
+                      <span className="pointer-events-none absolute right-0.5 bottom-0.5 rounded bg-primary/85 px-1 py-px font-mono text-[8px] leading-none text-white">
+                        Mivo
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => removeAttachment(asset.id)}
@@ -348,11 +369,21 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
                   <button
                     type="button"
                     onClick={() => fileRef.current?.click()}
-                    aria-label="添加参考图"
-                    title="添加参考图"
+                    aria-label="上传本地参考图"
+                    title="上传本地参考图"
                     className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-line-strong text-ink-secondary transition-colors hover:bg-rail hover:text-ink"
                   >
                     <ImagePlus className="size-3.5" strokeWidth={1.7} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openMivoPicker({ mode: "attachment", mediaKind: "image" })}
+                    aria-label="从 Mivo 资产库选择参考图"
+                    title="从 Mivo 资产库选择参考图"
+                    className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-line-strong text-lavender transition-colors hover:bg-primary/15 hover:text-ink"
+                  >
+                    <Cloud className="size-3.5" strokeWidth={1.7} />
                   </button>
                 </>
               )}
@@ -406,6 +437,49 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
                   alignUp={compact}
                 />
               </div>
+
+              {/* Auto-Workflow multi-step toggle (only in 智能路由 auto mode) */}
+              {target.type === "auto" && (
+                <div className="inline-flex h-7 shrink-0 items-center overflow-hidden rounded-md border border-line-strong bg-white/[0.025]">
+                  <button
+                    type="button"
+                    onClick={() => setAutoWorkflowEnabled(!autoWorkflow.enabled)}
+                    aria-pressed={autoWorkflow.enabled}
+                    title={
+                      autoWorkflow.enabled
+                        ? "已开启：智能路由检测到多步需求时自动生成工作流 DAG（点击关闭）"
+                        : "已关闭：智能路由始终单步直接调用（点击开启多步自动造流）"
+                    }
+                    className={cn(
+                      "inline-flex h-full cursor-pointer items-center gap-1 px-2 text-[11px] font-medium transition-colors",
+                      autoWorkflow.enabled
+                        ? "bg-primary/15 text-lavender hover:bg-primary/25"
+                        : "text-ink-muted hover:bg-rail hover:text-ink-secondary",
+                    )}
+                  >
+                    <GitBranch className="size-3 shrink-0" strokeWidth={1.9} />
+                    <span>多步造流</span>
+                  </button>
+                  {autoWorkflow.enabled && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAutoWorkflowMode(
+                          autoWorkflow.executionMode === "confirm" ? "auto" : "confirm",
+                        )
+                      }
+                      title={
+                        autoWorkflow.executionMode === "confirm"
+                          ? "当前：规划完先预览确认（0 扣费，可对话微调后再跑）；点击切为自动执行"
+                          : "当前：规划完立即自动执行；点击切为确认后执行"
+                      }
+                      className="inline-flex h-full cursor-pointer items-center border-l border-line px-1.5 font-mono text-[10.5px] text-ink-secondary transition-colors hover:bg-white/[0.06] hover:text-ink"
+                    >
+                      {autoWorkflow.executionMode === "confirm" ? "确认执行" : "自动执行"}
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Workflow Option Chips (always inline in bottom bar for all workflows) */}
               {!compact && activeWf && <WorkflowOptionChips workflow={activeWf} />}

@@ -29,6 +29,7 @@ function TaskCard({
 }) {
   const busy = task.liveStatus === "planning" || task.liveStatus === "running";
   const isDone = task.liveStatus === "succeeded";
+  const isAwaitingConfirm = task.liveStatus === "awaiting_confirm";
   const isUnknown = task.liveStatus === "unknown";
   const elapsed = useTaskElapsed(task.startedAt, task.finishedAt, busy);
 
@@ -131,6 +132,8 @@ function TaskCard({
             <div className="flex min-w-0 items-center gap-2">
               {busy ? (
                 <LivingOrb size={18} busy />
+              ) : isAwaitingConfirm ? (
+                <span className="size-2 shrink-0 rounded-full bg-lavender shadow-[0_0_8px_rgba(172,152,255,0.8)]" />
               ) : isUnknown ? (
                 <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-warn/20 text-warn">
                   <AlertTriangle className="size-3" strokeWidth={2.2} />

@@ -10,6 +10,7 @@ import { useStudioStore } from "@/store/studio-store";
 import {
   Check,
   ChevronDown,
+  Cloud,
   ImagePlus,
   Library,
   Music2,
@@ -50,7 +51,9 @@ export function VisualSlotTile({
   value,
   tall = false,
   alignUp = false,
+  showPresets = true,
   onSelectPreset,
+  onPickFromMivo,
   onUpload,
   onClear,
 }: {
@@ -58,7 +61,9 @@ export function VisualSlotTile({
   value?: FilledSlotAsset;
   tall?: boolean;
   alignUp?: boolean;
+  showPresets?: boolean;
   onSelectPreset: (preset: PresetAssetItem) => void;
+  onPickFromMivo: () => void;
   onUpload: (file: File) => void;
   onClear: () => void;
 }) {
@@ -156,10 +161,15 @@ export function VisualSlotTile({
             </div>
           )}
 
-          {/* Top bar: slot label + subtle remove on hover */}
+          {/* Top bar: slot label + source badge + subtle remove on hover */}
           <div className="absolute inset-x-2 top-1.5 flex items-center justify-between gap-1">
-            <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10.5px] font-medium text-white/95">
+            <span className="inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10.5px] font-medium text-white/95">
               <span>{slot.label}</span>
+              {value.source === "mivo" && (
+                <span className="rounded bg-primary/80 px-1 py-px font-mono text-[8.5px] leading-none text-white">
+                  Mivo
+                </span>
+              )}
               {slot.required && <span className="size-1.5 rounded-full bg-mint" />}
             </span>
             <button
@@ -182,7 +192,16 @@ export function VisualSlotTile({
               {value.name}
             </span>
             <div className="flex shrink-0 items-center gap-1">
-              {slot.presets.length > 0 && (
+              <button
+                type="button"
+                onClick={onPickFromMivo}
+                title="从 Mivo 资产库更换"
+                className="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-full bg-black/65 px-1.5 text-[10px] font-medium text-lavender transition-colors hover:bg-primary hover:text-white"
+              >
+                <Cloud className="size-2.5" />
+                <span>Mivo</span>
+              </button>
+              {showPresets && slot.presets.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setOpenPresets((v) => !v)}
@@ -238,23 +257,31 @@ export function VisualSlotTile({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-center gap-1">
+            <button
+              type="button"
+              onClick={onPickFromMivo}
+              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-primary/22 px-2 text-[10.5px] font-medium text-lavender transition-colors hover:bg-primary hover:text-white"
+            >
+              <Cloud className="size-2.5" />
+              Mivo 资产库
+            </button>
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-white/[0.08] px-2.5 text-[10.5px] text-ink transition-colors hover:bg-primary hover:text-white"
+              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-white/[0.08] px-2 text-[10.5px] text-ink transition-colors hover:bg-primary hover:text-white"
             >
               <Upload className="size-2.5" />
               上传
             </button>
-            {slot.presets.length > 0 && (
+            {showPresets && slot.presets.length > 0 && (
               <button
                 type="button"
                 onClick={() => setOpenPresets((v) => !v)}
-                className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-primary/18 px-2.5 text-[10.5px] text-lavender transition-colors hover:bg-primary hover:text-white"
+                className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-white/[0.05] px-2 text-[10.5px] text-ink-secondary transition-colors hover:bg-primary hover:text-white"
               >
                 <Library className="size-2.5" />
-                预制库
+                预制
               </button>
             )}
           </div>
@@ -516,7 +543,7 @@ export function WorkflowAssetStrip({
   workflow: WorkflowPreset;
   compact?: boolean;
 }) {
-  const { slotValues, setSlotAsset } = useStudioStore();
+  const { demoMode, slotValues, setSlotAsset, openMivoPicker } = useStudioStore();
   const slots = workflow.inputSlots ?? [];
   if (slots.length === 0) return null;
 
@@ -547,6 +574,15 @@ export function WorkflowAssetStrip({
             slot={slot}
             value={slotValues[slot.key]}
             alignUp={compact}
+            showPresets={demoMode}
+            onPickFromMivo={() =>
+              openMivoPicker({
+                mode: "slot",
+                slotKey: slot.key,
+                slotLabel: slot.label,
+                mediaKind: slot.mediaKind,
+              })
+            }
             onSelectPreset={(preset) =>
               setSlotAsset(slot.key, {
                 slotKey: slot.key,
