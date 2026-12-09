@@ -9,7 +9,7 @@ import {
   ChevronRight,
   Copy,
   Expand,
-  LayoutGrid,
+  List,
   Music2,
   RectangleHorizontal,
   RefreshCw,
@@ -280,7 +280,7 @@ export function StageSpotlight() {
               <button
                 type="button"
                 onClick={() => setViewMode("grid")}
-                title="多图并排对比"
+                title="列表查看全部结果"
                 className={cn(
                   "inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11.5px] font-medium transition-colors",
                   viewMode === "grid"
@@ -288,8 +288,8 @@ export function StageSpotlight() {
                     : "text-white/65 hover:text-white",
                 )}
               >
-                <LayoutGrid className="size-3.5" />
-                <span className="hidden sm:inline">对比</span>
+                <List className="size-3.5" />
+                <span className="hidden sm:inline">列表</span>
               </button>
             </div>
           )}

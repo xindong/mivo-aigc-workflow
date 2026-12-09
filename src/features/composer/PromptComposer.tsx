@@ -1,3 +1,4 @@
+import { ENABLE_AUTO_WORKFLOW_PLANNING } from "@/lib/feature-flags";
 import { CAPABILITY_PRESETS } from "@/lib/mock-catalog";
 import { cn } from "@/lib/utils";
 import {
@@ -21,7 +22,8 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { type ChangeEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { CapabilityPicker } from "./CapabilityPicker";
-import { InlineParamSelect, WorkflowPrepForm } from "./WorkflowPrepPanel";
+import { ParamFields, fieldsFromWorkflow } from "./ParamFields";
+import { WorkflowPrepForm } from "./WorkflowPrepPanel";
 
 const HERO_PHRASES = [
   "一只穿宇航服的柴犬，漂浮在粉色星云里…",
@@ -70,9 +72,14 @@ function useTypewriter(phrases: string[], enabled: boolean): string {
 
 interface PromptComposerProps {
   compact?: boolean;
+  /**
+   * 首页选了某个类型（图片/视频/3D/工具/创作流）后，能力下拉只列该类型，
+   * 且不提供智能路由、切换类型等其他入口（切换请用上方的模式条）。
+   */
+  pickerScope?: "image" | "video" | "model3d" | "tool" | "flow";
 }
 
-export function PromptComposer({ compact = false }: PromptComposerProps) {
+export function PromptComposer({ compact = false, pickerScope }: PromptComposerProps) {
   const {
     prompt,
     target,
@@ -103,8 +110,9 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
   const missingSlots = getMissingRequiredSlots(target, slotValues);
 
   const wfSlots = activeWf?.inputSlots ?? [];
-  const wfOptions = activeWf?.inputOptions ?? [];
-  const hasWfPrep = Boolean(activeWf && (wfSlots.length > 0 || wfOptions.length > 0));
+  const hasWfPrep = wfSlots.length > 0;
+
+  const paramFields = activeWf ? fieldsFromWorkflow(activeWf) : activeCap ? activeCap.params : [];
 
   const submitValidation = getSubmitValidation({
     target,
@@ -160,6 +168,14 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
 
   return (
     <div className="relative">
+      {/* 创作流选项 / 单步能力参数：统一放在输入框卡片外面的上方 */}
+      <ParamFields
+        fields={paramFields}
+        values={quickParams}
+        onChange={setQuickParam}
+        compact={compact}
+      />
+
       <div
         className={cn(
           "relative border bg-surface/96 shadow-[0_22px_55px_-28px_rgba(0,0,0,0.75)] transition-colors duration-150",
@@ -168,7 +184,7 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
         )}
       >
         <div className="relative">
-          {/* 素材插槽 + 下拉选项：常驻在输入框上方（首页与任务页一致） */}
+          {/* 素材槽：卡片顶部的紧凑方块 */}
           {activeWf && hasWfPrep && <WorkflowPrepForm workflow={activeWf} />}
 
           {/* Free-form attachments (for auto / single-cap without named slots) */}
@@ -335,7 +351,7 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
                   />
                 </button>
 
-                {target.type !== "auto" && (
+                {target.type !== "auto" && !pickerScope && (
                   <button
                     type="button"
                     onClick={() => {
@@ -349,11 +365,15 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
                   </button>
                 )}
 
-                <CapabilityPicker open={pickerOpen} onClose={() => setPickerOpen(false)} />
+                <CapabilityPicker
+                  open={pickerOpen}
+                  onClose={() => setPickerOpen(false)}
+                  {...(pickerScope ? { scope: pickerScope } : {})}
+                />
               </div>
 
               {/* Auto-Workflow multi-step toggle (only in 智能路由 auto mode) */}
-              {target.type === "auto" && (
+              {ENABLE_AUTO_WORKFLOW_PLANNING && target.type === "auto" && (
                 <div className="inline-flex h-7 shrink-0 items-center overflow-hidden rounded-md border border-line-strong bg-white/[0.025]">
                   <button
                     type="button"
@@ -394,17 +414,6 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
                   )}
                 </div>
               )}
-
-              {/* Single-capability quick params: dropdowns (auto up/down) */}
-              {activeCap?.quickParams.map((qp) => (
-                <InlineParamSelect
-                  key={`${activeCap.id}-${qp.key}`}
-                  label={qp.label}
-                  value={quickParams[qp.key] ?? qp.defaultValue}
-                  options={qp.options}
-                  onChange={(v) => setQuickParam(qp.key, v)}
-                />
-              ))}
             </div>
 
             <button

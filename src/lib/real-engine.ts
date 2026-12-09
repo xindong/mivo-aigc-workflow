@@ -1,6 +1,5 @@
 import {
   DEFAULT_MIVO_MAX_INPUT_IMAGE_BYTES,
-  capabilities as MIVO_CAPABILITIES,
   MIVO_DRIVER_NAME,
   mivoArtifactPlugin,
   mivoDriver,
@@ -39,8 +38,9 @@ import {
   MemoryStore,
   createExecutor,
 } from "@miragari/async-exec/core";
+import { ENABLE_AUTO_WORKFLOW_PLANNING } from "./feature-flags";
 import { type MivoAuthGrant, ensureValidMivoApiKey, resolveMivoApiBaseUrl } from "./mivo-auth";
-import { CAPABILITY_PRESETS, mediaKindForCapabilityId } from "./mivo-catalog";
+import { CAPABILITY_PRESETS, MIVO_CAPABILITIES, mediaKindForCapabilityId } from "./mivo-catalog";
 import {
   lookupMivoFileIdByUrl,
   lookupMivoFileSizeById,
@@ -963,6 +963,18 @@ function summarizeRouterEvent(ev: RouterEvent): string | null {
   }
 }
 
+/** 单步编译默认附带的提示：界面选的参数与默认模型版本冲突时，自动改用支持该参数的版本。 */
+const BASE_COMPILE_HINT =
+  "界面上用户选择的参数若与默认模型版本不兼容（例如 GIF/帧数/特定画幅/分辨率仅部分版本支持），请自行改用支持这些参数的最接近的模型版本并返回 ready；只有缺少必填素材时才返回 need_input。";
+
+/** 第一次仍返回 need_input 后的重试提示：禁止再提问，必须给出可执行方案。 */
+const AUTO_RESOLVE_HINT =
+  "上一次编译因参数冲突返回了 need_input。现在不要再向用户提问：请在保持用户核心意图（提示词、素材、关键参数）不变的前提下，自动选择一个可行方案（切换模型版本，或对不兼容的次要参数取最接近的可用值）并返回 status=ready。";
+
+function compileHintsFor(extra?: string): string {
+  return [BASE_COMPILE_HINT, extra].filter(Boolean).join("\n");
+}
+
 export async function executeRealStudioRun(
   input: {
     prompt: string;
@@ -997,7 +1009,9 @@ export async function executeRealStudioRun(
     // 1. 构建 WorkflowSpec.slots 值（将相对路径预制素材转为 Data URL）
     const slotPayload: Record<string, SlotInputValue | undefined> = {};
     for (const [k, v] of Object.entries(input.params)) {
-      slotPayload[k] = v;
+      // 下拉选项的展示名 → 实际注入值（如「装备图标」→ 一大段分类说明）
+      const mapped = wf.inputOptions?.find((o) => o.key === k)?.valueMap?.[v];
+      slotPayload[k] = mapped ?? v;
     }
     if (wf.spec.slots.some((s) => s.name === "prompt")) {
       slotPayload.prompt = input.prompt.trim();
@@ -1038,6 +1052,7 @@ export async function executeRealStudioRun(
 
   // ── 路径 A2：智能路由开启「多步自动造流」时的意图形态判别与动态规划 ──
   if (
+    ENABLE_AUTO_WORKFLOW_PLANNING &&
     target.type === "auto" &&
     input.autoWorkflow?.enabled &&
     !input.forceSingleStep &&
@@ -1254,7 +1269,7 @@ export async function executeRealStudioRun(
     }),
   );
 
-  const paramEntries = Object.entries(input.params);
+  const paramEntries = Object.entries(input.params).filter(([, v]) => v !== "");
   const paramSuffix =
     paramEntries.length > 0
       ? `\n\n参数要求：${paramEntries.map(([k, v]) => `${k}=${v}`).join(", ")}`
@@ -1273,29 +1288,43 @@ export async function executeRealStudioRun(
     },
   });
 
-  const runResult = await runtime.router.run({
-    intent,
-    prompt: input.prompt.trim() || undefined,
-    target: cap?.id,
-    assets: routerAssets.length > 0 ? routerAssets : undefined,
-    signal,
-    onEvent: (ev) => {
-      const patch = routerEventToStepPatch(ev);
-      const msg = patch?.msg ?? summarizeRouterEvent(ev);
-      if (msg) {
-        studioLog.info("router", msg, { meta: { eventType: ev.type } });
-      }
-      if (ev.type === "route_done") {
-        resolvedCapId = ev.step.primary.split("#")[0];
-        cb.onNodePatch(genNodeId, {
-          capabilityId: resolvedCapId,
-          mediaKind: mediaKindForCapabilityId(resolvedCapId),
-          title:
-            CAPABILITY_PRESETS.find((c) => c.id === resolvedCapId)?.name ??
-            resolvedCapId ??
-            "Mivo 执行",
-        });
-        if (patch) {
+  const runOnce = (extraHint?: string) =>
+    runtime.router.run({
+      intent,
+      prompt: input.prompt.trim() || undefined,
+      target: cap?.id,
+      assets: routerAssets.length > 0 ? routerAssets : undefined,
+      signal,
+      onEvent: (ev) => {
+        const patch = routerEventToStepPatch(ev);
+        const msg = patch?.msg ?? summarizeRouterEvent(ev);
+        if (msg) {
+          studioLog.info("router", msg, { meta: { eventType: ev.type } });
+        }
+        if (ev.type === "route_done") {
+          resolvedCapId = ev.step.primary.split("#")[0];
+          cb.onNodePatch(genNodeId, {
+            capabilityId: resolvedCapId,
+            mediaKind: mediaKindForCapabilityId(resolvedCapId),
+            title:
+              CAPABILITY_PRESETS.find((c) => c.id === resolvedCapId)?.name ??
+              resolvedCapId ??
+              "Mivo 执行",
+          });
+          if (patch) {
+            cb.onStepUpsert({
+              id: "step-route",
+              nodeId: "route",
+              title: isSingleCap ? `编译 ${cap?.name} 参数` : "智能意图路由",
+              tag: runtime.llmModel,
+              status: "running",
+              detail: patch.msg,
+              events: [patch.event],
+              ...(patch.inspect ? { inspect: patch.inspect } : {}),
+            });
+          }
+        }
+        if (ev.type === "compile_attempt" && ev.step.status !== "ready" && patch) {
           cb.onStepUpsert({
             id: "step-route",
             nodeId: "route",
@@ -1307,66 +1336,71 @@ export async function executeRealStudioRun(
             ...(patch.inspect ? { inspect: patch.inspect } : {}),
           });
         }
-      }
-      if (ev.type === "compile_attempt" && ev.step.status !== "ready" && patch) {
-        cb.onStepUpsert({
-          id: "step-route",
-          nodeId: "route",
-          title: isSingleCap ? `编译 ${cap?.name} 参数` : "智能意图路由",
-          tag: runtime.llmModel,
-          status: "running",
-          detail: patch.msg,
-          events: [patch.event],
-          ...(patch.inspect ? { inspect: patch.inspect } : {}),
-        });
-      }
-      if (ev.type === "compile_attempt" && ev.step.status === "ready") {
-        routeDone = true;
-        cb.onNodePatch("route", { status: "succeeded", elapsedMs: Math.round(ev.step.durationMs) });
-        cb.onStepUpsert({
-          id: "step-route",
-          nodeId: "route",
-          title: `参数编译完成 · ${ev.step.address}`,
-          tag: runtime.llmModel,
-          status: "succeeded",
-          latencyMs: Math.round(ev.step.durationMs),
-          detail: ev.summary,
-          ...(patch ? { events: [patch.event], inspect: patch.inspect } : {}),
-        });
-        cb.onTextOutput("route", {
-          title: `路由与编译结果 (${ev.step.address})`,
-          model: runtime.llmModel,
-          content: [
-            ev.summary ? `摘要：${ev.summary}` : "",
-            ev.step.rawPlaceholderInput
-              ? `编译参数：\n${JSON.stringify(ev.step.rawPlaceholderInput, null, 2)}`
-              : "",
-          ]
-            .filter(Boolean)
-            .join("\n\n"),
-          createdAt: clockNow(),
-        });
-      }
-      if (
-        ev.type === "execute_start" ||
-        ev.type === "execute_submitted" ||
-        ev.type === "execute_progress" ||
-        ev.type === "execute_done"
-      ) {
-        cb.onStatus("running", msg ?? `正在执行 ${resolvedCapId ?? "Mivo"}…`);
-        cb.onNodePatch(genNodeId, { status: "running" });
-        cb.onStepUpsert({
-          id: `step-${genNodeId}`,
-          nodeId: genNodeId,
-          title: CAPABILITY_PRESETS.find((c) => c.id === resolvedCapId)?.name ?? title,
-          tag: resolvedCapId ?? "MIVO",
-          status: "running",
-          detail: msg ?? undefined,
-          ...(patch ? { events: [patch.event], inspect: patch.inspect } : {}),
-        });
-      }
-    },
-  });
+        if (ev.type === "compile_attempt" && ev.step.status === "ready") {
+          routeDone = true;
+          cb.onNodePatch("route", {
+            status: "succeeded",
+            elapsedMs: Math.round(ev.step.durationMs),
+          });
+          cb.onStepUpsert({
+            id: "step-route",
+            nodeId: "route",
+            title: `参数编译完成 · ${ev.step.address}`,
+            tag: runtime.llmModel,
+            status: "succeeded",
+            latencyMs: Math.round(ev.step.durationMs),
+            detail: ev.summary,
+            ...(patch ? { events: [patch.event], inspect: patch.inspect } : {}),
+          });
+          cb.onTextOutput("route", {
+            title: `路由与编译结果 (${ev.step.address})`,
+            model: runtime.llmModel,
+            content: [
+              ev.summary ? `摘要：${ev.summary}` : "",
+              ev.step.rawPlaceholderInput
+                ? `编译参数：\n${JSON.stringify(ev.step.rawPlaceholderInput, null, 2)}`
+                : "",
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
+            createdAt: clockNow(),
+          });
+        }
+        if (
+          ev.type === "execute_start" ||
+          ev.type === "execute_submitted" ||
+          ev.type === "execute_progress" ||
+          ev.type === "execute_done"
+        ) {
+          cb.onStatus("running", msg ?? `正在执行 ${resolvedCapId ?? "Mivo"}…`);
+          cb.onNodePatch(genNodeId, { status: "running" });
+          cb.onStepUpsert({
+            id: `step-${genNodeId}`,
+            nodeId: genNodeId,
+            title: CAPABILITY_PRESETS.find((c) => c.id === resolvedCapId)?.name ?? title,
+            tag: resolvedCapId ?? "MIVO",
+            status: "running",
+            detail: msg ?? undefined,
+            ...(patch ? { events: [patch.event], inspect: patch.inspect } : {}),
+          });
+        }
+      },
+      ...(compileHintsFor(extraHint) ? { compileHints: compileHintsFor(extraHint) } : {}),
+    });
+
+  let runResult = await runOnce();
+  // 路由 LLM 判定「用户指定的参数违反模型限制」时会返回 need_input 而不是自修。
+  // 如果缺的不是素材（只是参数/版本冲突），自动让它改选可行方案并重试一次，而不是直接让用户重来。
+  if (
+    runResult.status === "need_input" &&
+    (runResult.needInput?.missing ?? []).every((m) => m.kind === "text" || m.kind === "choice") &&
+    !signal.aborted
+  ) {
+    studioLog.warn("router", "参数与模型版本冲突，自动调整后重试一次", {
+      meta: { question: runResult.needInput?.summary },
+    });
+    runResult = await runOnce(AUTO_RESOLVE_HINT);
+  }
 
   if (runResult.status === "succeeded") {
     const mediaKind = mediaKindForCapabilityId(resolvedCapId ?? runResult.address?.split("#")[0]);

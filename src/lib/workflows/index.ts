@@ -1,13 +1,17 @@
 import type { TargetSelection, WorkflowPreset } from "../studio-types";
+import { GAME_WORKFLOW_PRESETS } from "./game-templates";
+import { IMPORTED_WORKFLOW_PRESETS } from "./imported-templates";
 import { WORKFLOW_PRESETS_PART1 } from "./presets-part1";
 import { WORKFLOW_PRESETS_PART2 } from "./presets-part2";
 
 export { deriveDagDisplay } from "./helpers";
 
-/** 10 套源于真实 AIGC 模板库归档（BytePlus / TapNow / 小云雀 / Lovart）并适配 Mivo 16 项能力的复杂工作流 */
+/** 10 套复杂工作流 + 61 套游戏美术模板工作流（Holopix）。前者源于真实 AIGC 模板库归档（BytePlus / TapNow / 小云雀 / Lovart）并适配 Mivo 16 项能力的复杂工作流 */
 export const WORKFLOW_PRESETS: WorkflowPreset[] = [
   ...WORKFLOW_PRESETS_PART1,
   ...WORKFLOW_PRESETS_PART2,
+  ...GAME_WORKFLOW_PRESETS,
+  ...IMPORTED_WORKFLOW_PRESETS,
 ];
 
 export const QUICK_SPARKS: Array<{

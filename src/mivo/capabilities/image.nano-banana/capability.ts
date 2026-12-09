@@ -20,7 +20,7 @@ export const imageNanoBanana = defineCapability({
   version: "1",
   status: "experimental",
   tags: ["mivo","image","generate","message-create","nanobanana"],
-  description: "Nano Banana（Mivo 平台）：默认 Nano Banana 2.1，另支持 Pro/Flash 文生图与参考图编辑；2.1 支持图片、视频、PDF、文本和 YouTube 有序混合引用及蒙版局部重绘；Flash 支持自定义尺寸和超宽/超长比例，分辨率与参考素材上限按版本区分。",
+  description: "Nano Banana（Mivo 平台）：默认 Nano Banana 3，另支持 Nano Banana 2.1、Pro/Flash 文生图与参考图编辑；2.1/3 支持图片、视频、PDF、文本和 YouTube 有序混合引用及蒙版局部重绘；Flash 支持自定义尺寸和超宽/超长比例，分辨率与参考素材上限按版本区分。",
   config: MIVO_CONFIG,
   secrets: MIVO_SECRETS,
   input: {
@@ -37,9 +37,10 @@ export const imageNanoBanana = defineCapability({
         "enum": [
           "GEMINI_3_PRO_IMAGE",
           "GEMINI_3_1_FLASH_IMAGE",
-          "GEMINI_NANO_BANANA_2_1"
+          "GEMINI_NANO_BANANA_2_1",
+          "GEMINI_NANO_BANANA_3"
         ],
-        "default": "GEMINI_NANO_BANANA_2_1"
+        "default": "GEMINI_NANO_BANANA_3"
       },
       "prompt": {
         "description": "规则：Flash 自定义尺寸时同时在末尾追加 --size W*H",
@@ -78,11 +79,11 @@ export const imageNanoBanana = defineCapability({
       "resolution": {
         "type": "string",
         "enum": [
-          "512",
           "1K",
           "2K",
-          "3K",
-          "4K"
+          "4K",
+          "512",
+          "8K"
         ],
         "default": "2K"
       },
@@ -102,7 +103,7 @@ export const imageNanoBanana = defineCapability({
         ]
       },
       "references": {
-        "description": "规则：2.1 有序多模态引用；与 images 二选一；适用版本：GEMINI_NANO_BANANA_2_1；支持类型：image, video, pdf, txt, youtube；支持图片格式：image/png, image/jpeg, image/webp, image/heic, image/heif；单张图片上限：30MB；单个视频上限：15MB；服务端默认值：[]",
+        "description": "规则：2.1 有序多模态引用；与 images 二选一；适用版本：GEMINI_NANO_BANANA_2_1 / GEMINI_NANO_BANANA_3；支持类型：image, video, pdf, txt, youtube；支持图片格式：image/png, image/jpeg, image/webp, image/heic, image/heif；单张图片上限：30MB；单个视频上限：15MB；服务端默认值：[]",
         "type": "array",
         "items": {
           "type": "object",
@@ -146,9 +147,18 @@ export const imageNanoBanana = defineCapability({
         "default": false
       },
       "inpaintMaskFileId": {
-        "description": "规则：局部重绘蒙版文件 ID；references 必须依次为原图和黑白蒙版；适用版本：GEMINI_NANO_BANANA_2_1",
+        "description": "规则：局部重绘蒙版文件 ID；references 必须依次为原图和黑白蒙版；适用版本：GEMINI_NANO_BANANA_2_1 / GEMINI_NANO_BANANA_3",
         "type": "string",
         "pattern": "^[0-9a-fA-F]{24}$"
+      },
+      "outputType": {
+        "description": "规则：仅 Nano Banana 3：default 普通图片；transparent 透明背景 PNG，可使用图片参考；svg 可编辑矢量图（附 PNG 预览），仅文生图且 n=1；非 default 仅平台 Key；适用版本：GEMINI_NANO_BANANA_3；服务端默认值：\"default\"",
+        "type": "string",
+        "enum": [
+          "default",
+          "transparent",
+          "svg"
+        ]
       },
       "negative_prompt": {
         "type": "string"
@@ -201,6 +211,7 @@ export const imageNanoBanana = defineCapability({
         "n": "{{input.n?}}",
         "thinkingLevel": "{{input.thinkingLevel?}}",
         "enableSearch": "{{input.enableSearch?}}",
+        "outputType": "{{input.outputType?}}",
         "credentialSource": "{{input.credentialSource?}}",
         "references": "{{input.references?}}",
         "inpaintMaskFileId": "{{input.inpaintMaskFileId?}}",
@@ -226,11 +237,11 @@ export const imageNanoBanana = defineCapability({
       "enforcedBy": "upstream"
     },
     {
-      "text": "2.1 最多 14 张 PNG/JPEG/WEBP/HEIC/HEIF，单张≤30MB；n=1/2/4，1K/2K/4K，标准比例；不支持自定义尺寸",
+      "text": "2.1/3 最多 14 张 PNG/JPEG/WEBP/HEIC/HEIF，单张≤30MB；n=1/2/4，1K/2K/4K，标准比例；不支持自定义尺寸",
       "enforcedBy": "upstream"
     },
     {
-      "text": "2.1 可使用有序多模态 references，或兼容 images；二者不可同时提交",
+      "text": "2.1/3 可使用有序多模态 references，或兼容 images；二者不可同时提交",
       "enforcedBy": "upstream"
     },
     {
@@ -238,7 +249,7 @@ export const imageNanoBanana = defineCapability({
       "enforcedBy": "upstream"
     },
     {
-      "text": "2.1 使用 generate_content；素材按顺序传入，不支持 interaction 会话或模型降级",
+      "text": "2.1/3 使用 generate_content；素材按顺序传入，不支持 interaction 会话或模型降级",
       "enforcedBy": "upstream"
     },
     {
@@ -252,7 +263,7 @@ export const imageNanoBanana = defineCapability({
       "fields": [
         "images"
       ],
-      "text": "各模型版本数量上限不同：GEMINI_3_PRO_IMAGE 最多 10 项；GEMINI_3_1_FLASH_IMAGE 最多 10 项；GEMINI_NANO_BANANA_2_1 最多 14 项",
+      "text": "各模型版本数量上限不同：GEMINI_3_PRO_IMAGE 最多 10 项；GEMINI_3_1_FLASH_IMAGE 最多 10 项；GEMINI_NANO_BANANA_2_1 最多 14 项；GEMINI_NANO_BANANA_3 最多 14 项",
       "enforcedBy": "upstream"
     },
     {
@@ -273,7 +284,7 @@ export const imageNanoBanana = defineCapability({
       "fields": [
         "resolution"
       ],
-      "text": "各模型版本支持的取值范围不同：GEMINI_3_PRO_IMAGE: 1K/2K/4K；GEMINI_3_1_FLASH_IMAGE: 512/1K/2K；GEMINI_NANO_BANANA_2_1: 1K/2K/4K",
+      "text": "各模型版本支持的取值范围不同：GEMINI_3_PRO_IMAGE: 1K/2K/4K；GEMINI_3_1_FLASH_IMAGE: 512/1K/2K；GEMINI_NANO_BANANA_2_1: 1K/2K/4K；GEMINI_NANO_BANANA_3: 1K/2K/4K/8K",
       "enforcedBy": "upstream"
     },
     {
@@ -287,7 +298,7 @@ export const imageNanoBanana = defineCapability({
       "fields": [
         "references"
       ],
-      "text": "仅在以下版本生效：GEMINI_NANO_BANANA_2_1",
+      "text": "仅在以下版本生效：GEMINI_NANO_BANANA_2_1、GEMINI_NANO_BANANA_3",
       "enforcedBy": "upstream"
     },
     {
@@ -301,7 +312,7 @@ export const imageNanoBanana = defineCapability({
       "fields": [
         "inpaintMaskFileId"
       ],
-      "text": "仅在以下版本生效：GEMINI_NANO_BANANA_2_1",
+      "text": "仅在以下版本生效：GEMINI_NANO_BANANA_2_1、GEMINI_NANO_BANANA_3",
       "enforcedBy": "upstream"
     },
     {
@@ -309,6 +320,20 @@ export const imageNanoBanana = defineCapability({
         "inpaintMaskFileId"
       ],
       "text": "局部重绘蒙版文件 ID；references 必须依次为原图和黑白蒙版",
+      "enforcedBy": "upstream"
+    },
+    {
+      "fields": [
+        "outputType"
+      ],
+      "text": "仅在以下版本生效：GEMINI_NANO_BANANA_3",
+      "enforcedBy": "upstream"
+    },
+    {
+      "fields": [
+        "outputType"
+      ],
+      "text": "仅 Nano Banana 3：default 普通图片；transparent 透明背景 PNG，可使用图片参考；svg 可编辑矢量图（附 PNG 预览），仅文生图且 n=1；非 default 仅平台 Key",
       "enforcedBy": "upstream"
     },
     {
@@ -333,7 +358,8 @@ export const imageNanoBanana = defineCapability({
         "enabledVersions": [
           "GEMINI_3_PRO_IMAGE",
           "GEMINI_3_1_FLASH_IMAGE",
-          "GEMINI_NANO_BANANA_2_1"
+          "GEMINI_NANO_BANANA_2_1",
+          "GEMINI_NANO_BANANA_3"
         ]
       }
     ]

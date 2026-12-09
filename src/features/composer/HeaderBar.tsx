@@ -3,7 +3,7 @@ import { countConfiguredServices } from "@/lib/settings-storage";
 import { getStudioLogsSnapshot, subscribeStudioLogs } from "@/lib/studio-logger";
 import { MANUS_SPRING, cn } from "@/lib/utils";
 import { useStudioStore } from "@/store/studio-store";
-import { KeyRound, Plus, Terminal } from "lucide-react";
+import { KeyRound, Terminal } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useSyncExternalStore } from "react";
 
@@ -55,24 +55,6 @@ export function HeaderBar() {
       </motion.button>
 
       <div className="flex items-center gap-1.5 sm:gap-2">
-        <AnimatePresence>
-          {isTheater && (
-            <motion.button
-              type="button"
-              initial={{ opacity: 0, x: 10 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 10 }}
-              whileHover={{ y: -1 }}
-              transition={MANUS_SPRING}
-              onClick={resetToHome}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3 text-[12.5px] font-medium text-canvas shadow-[0_6px_18px_-6px_rgba(0,0,0,0.5)] cursor-pointer"
-            >
-              <Plus className="size-3.5" strokeWidth={2.2} />
-              <span>新创作</span>
-            </motion.button>
-          )}
-        </AnimatePresence>
-
         <motion.button
           type="button"
           onClick={() => setDemoMode(!demoMode)}

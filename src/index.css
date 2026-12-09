@@ -577,3 +577,53 @@ html[data-idle] *::before,
 html[data-idle] *::after {
   animation-play-state: paused !important;
 }
+
+/* ───────────────────────── Range slider (components/ui/slider) ───────────────────────── */
+
+.ui-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  background: transparent;
+  --track: rgba(255, 255, 255, 0.12);
+}
+.ui-range:focus-visible {
+  outline: none;
+}
+.ui-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-primary) var(--pct), var(--track) var(--pct));
+}
+.ui-range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-primary) var(--pct), var(--track) var(--pct));
+}
+.ui-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 999px;
+  border: 2px solid var(--color-primary);
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+.ui-range::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 2px solid var(--color-primary);
+  background: #fff;
+}
+.ui-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px rgba(116, 94, 245, 0.35);
+}
+.ui-range[data-unset]::-webkit-slider-thumb {
+  border-color: rgba(255, 255, 255, 0.4);
+}
+.ui-range[data-unset]::-moz-range-thumb {
+  border-color: rgba(255, 255, 255, 0.4);
+}

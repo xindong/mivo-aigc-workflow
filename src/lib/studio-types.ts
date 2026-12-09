@@ -72,6 +72,19 @@ export interface WorkflowOptionDef {
   label: string;
   options: string[];
   defaultValue: string;
+  /** 展示名 → 实际注入工作流的值（如下拉项只显示「装备图标」，实际注入一大段描述） */
+  valueMap?: Record<string, string>;
+  /** 数值型选项用滑块展示（options 仍是离散取值表，保证与下拉互相兼容） */
+  slider?: { min: number; max: number; step: number; unit?: string };
+}
+
+/** 工作流的自由文本输入项（值与下拉选项共用 quickParams 存储）。 */
+export interface WorkflowTextField {
+  key: string;
+  label: string;
+  placeholder?: string;
+  required?: boolean;
+  multiline?: boolean;
 }
 
 export interface FilledSlotAsset {
@@ -100,19 +113,71 @@ export interface WorkflowPreset {
   promptPlaceholder?: string;
   inputSlots?: WorkflowAssetSlot[];
   inputOptions?: WorkflowOptionDef[];
+  /** 自由文本输入项（如「游戏类型」「怪物主题」） */
+  inputTexts?: WorkflowTextField[];
+  /** 列表分组（如 角色 / 图标 / 界面 / 场景…），用于选择器筛选 */
+  group?: string;
   /** 真实的 @miragari/aigc-workflow 工作流规范 */
   spec: WorkflowSpec;
   nodes: DagDisplayNode[];
   edges: DagDisplayEdge[];
 }
 
+/**
+ * 能力的可调参数（由能力的 JSON Schema 自动生成，不再手写选项）：
+ * - select：枚举 → 下拉
+ * - slider：带范围的整数/小数 → 滑块；范围过大时为 number 数字输入
+ * - switch：布尔 → 开关
+ * 取值统一以字符串存放在 quickParams 中（开关为 "true"/"false"），只有用户改过的参数才会传给执行。
+ */
+export type CapabilityParam =
+  | {
+      kind: "select";
+      key: string;
+      label: string;
+      options: string[];
+      defaultValue?: string;
+      description?: string;
+      primary?: boolean;
+    }
+  | {
+      kind: "slider";
+      key: string;
+      label: string;
+      min: number;
+      max: number;
+      step: number;
+      defaultValue?: number;
+      unit?: string;
+      description?: string;
+      primary?: boolean;
+    }
+  | {
+      /** 范围很大的数值（如面数 500~2,000,000）：数字输入框，超出范围时夹取 */
+      kind: "number";
+      key: string;
+      label: string;
+      min: number;
+      max: number;
+      defaultValue?: number;
+      description?: string;
+      primary?: boolean;
+    }
+  | {
+      kind: "switch";
+      key: string;
+      label: string;
+      defaultValue: boolean;
+      description?: string;
+      primary?: boolean;
+    };
+
 export interface CapabilityPreset {
   id: string;
   name: string;
   mediaKind: MediaKind;
   summary: string;
-  scenarios: string[];
-  quickParams: Array<{ key: string; label: string; options: string[]; defaultValue: string }>;
+  params: CapabilityParam[];
 }
 
 export interface SingleStepPinState {

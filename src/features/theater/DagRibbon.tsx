@@ -52,6 +52,12 @@ export function DagRibbon({
   const inspectedNodeId = activeTask?.inspectedNodeId ?? null;
   const outputs = activeTask?.outputs ?? [];
   const isTaskBusy = activeTask?.liveStatus === "running" || activeTask?.liveStatus === "planning";
+  // 「详情」展开的节点：仅当它同时是当前聚焦节点时才显示参数面板
+  const [detailNodeId, setDetailNodeId] = useState<string | null>(null);
+  useEffect(() => {
+    // 聚焦节点变化（含取消聚焦）时收起详情，避免下次再选中同一节点时面板自动弹出
+    setDetailNodeId((cur) => (cur !== null && cur !== inspectedNodeId ? null : cur));
+  }, [inspectedNodeId]);
   const justDone = useJustCompleted(
     Object.fromEntries(nodes.map((n) => [n.id, n.status])),
     isDoneStatus,
@@ -102,7 +108,15 @@ export function DagRibbon({
         done: isNodeDone(fromNode.status) && isNodeDone(toNode.status),
       });
     }
-    setPaths(next);
+    // 位置没变就不触发重渲染（运行中会高频调用）
+    setPaths((prev) =>
+      prev.length === next.length &&
+      prev.every(
+        (p, i) => p.d === next[i]?.d && p.flowing === next[i]?.flowing && p.done === next[i]?.done,
+      )
+        ? prev
+        : next,
+    );
   }, [nodes, edges]);
 
   useLayoutEffect(() => {
@@ -114,8 +128,29 @@ export function DagRibbon({
     if (!el) return;
     const ro = new ResizeObserver(() => recomputePaths());
     ro.observe(el);
+    // 节点自身宽度变化（文案、状态、描边）会让后续列整体位移，也需要重算连线终点
+    for (const nodeEl of Object.values(nodeRefs.current)) {
+      if (nodeEl) ro.observe(nodeEl);
+    }
     return () => ro.disconnect();
   }, [recomputePaths]);
+
+  // 运行期间页面布局会持续变化（滚动条出现/消失、日志追加、节点位移动画），
+  // 仅靠 ResizeObserver 会漏掉纯位移，导致连线停在节点前留空隙。运行中逐帧校准，结束后自动停止。
+  const needsLiveSync = nodes.some((n) => n.status === "running") || paths.some((p) => p.flowing);
+  useEffect(() => {
+    if (!needsLiveSync) {
+      recomputePaths();
+      return;
+    }
+    let raf = 0;
+    const tick = () => {
+      recomputePaths();
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [needsLiveSync, recomputePaths]);
 
   if (nodes.length === 0) return null;
 
@@ -297,7 +332,7 @@ export function DagRibbon({
                       }}
                       whileHover={{ y: -1 }}
                       className={cn(
-                        "relative flex min-w-[172px] items-center justify-between gap-1.5 rounded-[16px] bg-stage-3/90 px-2.5 py-2 text-left ring-1 transition-[box-shadow,background-color] duration-300",
+                        "group/node relative flex min-w-[172px] items-center justify-between gap-1.5 rounded-[16px] bg-stage-3/90 px-2.5 py-2 text-left ring-1 transition-[box-shadow,background-color] duration-300",
                         inspected
                           ? "bg-primary/20 ring-primary shadow-[0_0_0_3px_rgba(116,94,245,0.28)]"
                           : isRunning
@@ -314,6 +349,32 @@ export function DagRibbon({
                       {justDone.has(node.id) && (
                         <span className="node-ring pointer-events-none absolute inset-0 rounded-[16px] ring-2 ring-mint/70" />
                       )}
+                      {(() => {
+                        const detailOpen = detailNodeId === node.id && inspected;
+                        return (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (detailOpen) {
+                                setDetailNodeId(null);
+                                return;
+                              }
+                              if (!inspected) setInspectedNodeId(node.id);
+                              setDetailNodeId(node.id);
+                            }}
+                            aria-label={detailOpen ? "收起节点详情" : "查看节点详情"}
+                            className={cn(
+                              "absolute -top-2.5 -right-2 z-20 inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-full px-2 text-[10.5px] font-medium shadow-md ring-1 transition-opacity duration-150",
+                              detailOpen
+                                ? "bg-primary text-white opacity-100 ring-primary"
+                                : "bg-stage-3 text-white/85 opacity-0 ring-white/25 group-hover/node:opacity-100 hover:bg-primary hover:text-white focus-visible:opacity-100",
+                            )}
+                          >
+                            {detailOpen ? "收起" : "详情"}
+                          </button>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={() => setInspectedNodeId(node.id)}
@@ -424,6 +485,7 @@ export function DagRibbon({
 
         {activeTask &&
           inspectedNodeId &&
+          detailNodeId === inspectedNodeId &&
           (() => {
             const node = nodes.find(
               (n) => n.id === inspectedNodeId && n.kind !== "start" && n.kind !== "end",
@@ -435,7 +497,7 @@ export function DagRibbon({
                 node={node}
                 nodes={nodes}
                 edges={edges}
-                onClose={() => setInspectedNodeId(null)}
+                onClose={() => setDetailNodeId(null)}
               />
             ) : null;
           })()}

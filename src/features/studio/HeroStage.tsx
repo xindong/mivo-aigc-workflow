@@ -182,7 +182,7 @@ export function HeroStage() {
           transition={{ type: "spring", stiffness: 160, damping: 20, delay: 0.75 }}
           className="relative z-30 w-full"
         >
-          <PromptComposer />
+          <PromptComposer pickerScope={mode === "auto" ? undefined : mode} />
         </motion.div>
 
         {/* Sparks */}

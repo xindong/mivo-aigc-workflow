@@ -8,6 +8,7 @@ import type {
   WorkflowAssetSlot,
   WorkflowOptionDef,
   WorkflowPreset,
+  WorkflowTextField,
 } from "../studio-types";
 
 export const PRESET_IMAGE_ASSETS = {
@@ -161,13 +162,15 @@ export function defineWorkflowPreset(input: {
   id: string;
   name: string;
   tag: string;
-  sourcePlatform: string;
-  sourceTitle: string;
+  sourcePlatform?: string;
+  sourceTitle?: string;
   summary: string;
   promptMode: PromptMode;
   promptPlaceholder: string;
   inputSlots?: WorkflowAssetSlot[];
   inputOptions?: WorkflowOptionDef[];
+  inputTexts?: WorkflowTextField[];
+  group?: string;
   spec: WorkflowSpec;
 }): WorkflowPreset {
   const optionMap = new Map((input.inputOptions ?? []).map((o) => [o.key, o]));
@@ -204,17 +207,31 @@ export function defineWorkflowPreset(input: {
   };
 
   const { nodes, edges } = deriveDagDisplay(hydratedSpec);
+
+  // 免写词模板的占位提示：写清「能做什么、要放什么、要填什么」，而不是泛泛的一句话
+  let promptPlaceholder = input.promptPlaceholder;
+  if (input.promptMode === "none" && promptPlaceholder.startsWith("模板已内置提示词")) {
+    const lines = [input.summary.trim()];
+    const imgs = (input.inputSlots ?? []).map((x) => x.label).filter(Boolean);
+    const texts = (input.inputTexts ?? []).map((x) => x.label).filter(Boolean);
+    if (imgs.length) lines.push(`放入素材：${imgs.join("、")}`);
+    if (texts.length) lines.push(`填写：${texts.join("、")}`);
+    if (!imgs.length && !texts.length) lines.push("模板已内置提示词，直接运行即可");
+    promptPlaceholder = lines.filter(Boolean).join("\n");
+  }
   return {
     id: input.id,
     name: input.name,
     tag: input.tag,
-    sourcePlatform: input.sourcePlatform,
-    sourceTitle: input.sourceTitle,
+    ...(input.sourcePlatform ? { sourcePlatform: input.sourcePlatform } : {}),
+    ...(input.sourceTitle ? { sourceTitle: input.sourceTitle } : {}),
     summary: input.summary,
     promptMode: input.promptMode,
-    promptPlaceholder: input.promptPlaceholder,
+    promptPlaceholder,
     inputSlots: input.inputSlots,
     inputOptions: input.inputOptions,
+    ...(input.inputTexts ? { inputTexts: input.inputTexts } : {}),
+    ...(input.group ? { group: input.group } : {}),
     spec: hydratedSpec,
     nodes,
     edges,

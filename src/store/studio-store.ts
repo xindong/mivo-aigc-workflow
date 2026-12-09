@@ -1,3 +1,4 @@
+import { ENABLE_AUTO_WORKFLOW_PLANNING } from "@/lib/feature-flags";
 import {
   DEFAULT_MIVO_ORIGIN,
   type MivoAuthGrant,
@@ -141,19 +142,20 @@ export function getSubmitValidation(input: {
   return { canSubmit: true };
 }
 
+/** 自动造流被整体禁用时，无论历史设置里存的是什么，都强制为关闭。 */
+function gateAutoWorkflow(cfg: AutoWorkflowConfig): AutoWorkflowConfig {
+  return ENABLE_AUTO_WORKFLOW_PLANNING ? cfg : { ...cfg, enabled: false };
+}
+
 function defaultParamsFor(target: TargetSelection): Record<string, string> {
-  if (target.type === "capability") {
-    const cap = CAPABILITY_PRESETS.find((c) => c.id === target.id);
-    if (!cap) return {};
-    const out: Record<string, string> = {};
-    for (const p of cap.quickParams) out[p.key] = p.defaultValue;
-    return out;
-  }
+  // 单步能力：只记录用户改过的参数；未改的使用能力协议里的默认值（不随请求传出）
+  if (target.type === "capability") return {};
   if (target.type === "workflow") {
     const wf = WORKFLOW_PRESETS.find((w) => w.id === target.id);
-    if (!wf?.inputOptions) return {};
+    if (!wf) return {};
     const out: Record<string, string> = {};
-    for (const opt of wf.inputOptions) out[opt.key] = opt.defaultValue;
+    for (const opt of wf.inputOptions ?? []) out[opt.key] = opt.defaultValue;
+    for (const field of wf.inputTexts ?? []) out[field.key] = "";
     return out;
   }
   return {};
@@ -233,7 +235,6 @@ interface StudioState {
   keysOpen: boolean;
   logsOpen: boolean;
   mivoPickerRequest: MivoPickerRequest | null;
-  dagExpanded: boolean;
   mobilePane: "tasks" | "theater";
 
   prompt: string;
@@ -260,7 +261,6 @@ interface StudioState {
   setLogsOpen: (v: boolean) => void;
   openMivoPicker: (req: MivoPickerRequest) => void;
   closeMivoPicker: () => void;
-  setDagExpanded: (v: boolean) => void;
   setMobilePane: (pane: "tasks" | "theater") => void;
   setPrompt: (v: string) => void;
   setTarget: (target: TargetSelection) => void;
@@ -288,7 +288,6 @@ interface StudioState {
   revisePlannedWorkflow: (instruction: string, taskId?: string) => Promise<void>;
   fallbackPlannedToSingle: (taskId?: string) => Promise<void>;
   resolveUnknown: () => Promise<void>;
-  cancelActiveTask: () => void;
   resetToHome: () => void;
 }
 
@@ -306,7 +305,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     const s = get();
     saveStudioSettings({
       demoMode: next?.demoMode ?? s.demoMode,
-      autoWorkflow: next?.autoWorkflow ?? s.autoWorkflow,
+      autoWorkflow: gateAutoWorkflow(next?.autoWorkflow ?? s.autoWorkflow),
       mivo: next?.mivoConfig ?? s.mivoConfig,
       llm: next?.llmConfig ?? s.llmConfig,
     });
@@ -440,7 +439,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
   return {
     phase: "home",
     demoMode: initialSettings.demoMode,
-    autoWorkflow: initialSettings.autoWorkflow,
+    autoWorkflow: gateAutoWorkflow(initialSettings.autoWorkflow),
     mivoConfig: initialSettings.mivo,
     mivoAuthState: "idle",
     mivoAuthError: null,
@@ -448,7 +447,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
     keysOpen: false,
     logsOpen: false,
     mivoPickerRequest: null,
-    dagExpanded: true,
     mobilePane: "theater",
 
     prompt: "",
@@ -479,7 +477,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     setAutoWorkflowEnabled: (enabled) => {
-      const next: AutoWorkflowConfig = { ...get().autoWorkflow, enabled };
+      const next: AutoWorkflowConfig = gateAutoWorkflow({ ...get().autoWorkflow, enabled });
       set({ autoWorkflow: next });
       persistCurrentSettings({ autoWorkflow: next });
     },
@@ -619,7 +617,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
     setLogsOpen: (v) => set({ logsOpen: v }),
     openMivoPicker: (req) => set({ mivoPickerRequest: req }),
     closeMivoPicker: () => set({ mivoPickerRequest: null }),
-    setDagExpanded: (v) => set({ dagExpanded: v }),
     setMobilePane: (pane) => set({ mobilePane: pane }),
     setPrompt: (v) => set({ prompt: v }),
 
@@ -1292,19 +1289,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
       } finally {
         if (taskControllers.get(task.id) === ac) taskControllers.delete(task.id);
       }
-    },
-
-    cancelActiveTask: () => {
-      const task = selectActiveTask(get());
-      if (!task) return;
-      taskControllers.get(task.id)?.abort();
-      taskControllers.delete(task.id);
-      patchTask(task.id, (t) => ({
-        ...t,
-        liveStatus: "idle",
-        liveTitle: "已停止",
-        finishedAt: Date.now(),
-      }));
     },
 
     resetToHome: () => {

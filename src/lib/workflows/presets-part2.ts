@@ -580,7 +580,7 @@ export const WORKFLOW_PRESETS_PART2: WorkflowPreset[] = [
           type: "generate",
           title: "品牌主视觉 KV 海报",
           outputKind: "image",
-          target: "image.qwen-3.0-pro",
+          target: "image.seedream",
           prompt: "{{llm_vi_guide.fields.kv_poster_prompt}} {{start.slots.mood_ref?}}",
           requirements: "高辨识度商业品牌海报，画幅 {{start.slots.kv_ratio}}。",
           assetBindings: [{ source: "{{start.slots.brand_logo_ref}}", roleHint: "品牌素材" }],

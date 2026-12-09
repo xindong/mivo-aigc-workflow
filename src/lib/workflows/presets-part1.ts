@@ -607,7 +607,7 @@ export const WORKFLOW_PRESETS_PART1: WorkflowPreset[] = [
           type: "generate",
           title: "9:16 竖屏详情海报",
           outputKind: "image",
-          target: "image.qwen-3.0-pro",
+          target: "image.seedream",
           prompt: "{{llm_copy.fields.vertical_poster_prompt}}",
           requirements: "竖屏电商详情主视觉，保持商品外观一致，画幅 9:16。",
           assetBindings: [{ source: "{{tool_cutout.outputs.0}}", roleHint: "透明底商品主体" }],
