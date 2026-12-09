@@ -47,9 +47,8 @@ export function ArtifactShowcase() {
                       opacity: 0,
                       scale: 0.6,
                       rotate: i % 2 ? 6 : -6,
-                      filter: "blur(12px)",
                     }}
-                    animate={{ opacity: 1, scale: 1, rotate: 0, filter: "blur(0px)" }}
+                    animate={{ opacity: 1, scale: 1, rotate: 0 }}
                     whileHover={{ y: -6, rotate: i % 2 ? 1.2 : -1.2 }}
                     transition={{ type: "spring", stiffness: 260, damping: 20 }}
                     onClick={() => setLightboxId(art.id)}
@@ -62,7 +61,7 @@ export function ArtifactShowcase() {
                       className="absolute inset-0"
                     />
                     <MediaOverlay kind={art.kind} />
-                    <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-black/35 px-2 py-0.5 font-mono text-[10px] text-white ring-1 ring-white/15 backdrop-blur-md">
+                    <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-black/35 px-2 py-0.5 font-mono text-[10px] text-white ring-1 ring-white/15">
                       <Icon className="size-3" />
                       {art.ratio}
                     </span>
@@ -90,7 +89,7 @@ export function ArtifactShowcase() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.25 }}
             onClick={() => setLightboxId(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xl sm:p-10"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 sm:p-10"
           >
             <motion.div
               initial={{ scale: 0.85, y: 30, opacity: 0 }}
@@ -103,7 +102,6 @@ export function ArtifactShowcase() {
               <div className="relative aspect-video w-full overflow-hidden rounded-[28px] ring-1 ring-white/15 shadow-[0_60px_120px_-30px_rgba(0,0,0,1)]">
                 <GenerativeArt seed={active.id} palette={active.palette} accent={active.accent} />
                 <MediaOverlay kind={active.kind} large />
-                <div className="grain-light pointer-events-none absolute inset-0 opacity-30" />
               </div>
               <div className="mt-4 flex items-center justify-between gap-3 px-1">
                 <div className="min-w-0">

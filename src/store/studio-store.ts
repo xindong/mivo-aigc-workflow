@@ -287,7 +287,6 @@ interface StudioState {
   confirmPlannedWorkflow: (taskId?: string) => Promise<void>;
   revisePlannedWorkflow: (instruction: string, taskId?: string) => Promise<void>;
   fallbackPlannedToSingle: (taskId?: string) => Promise<void>;
-  triggerUnknownPreview: () => void;
   resolveUnknown: () => Promise<void>;
   cancelActiveTask: () => void;
   resetToHome: () => void;
@@ -464,7 +463,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
     setDemoMode: (v) => {
       const s = get();
-      // 切到直连模式时自动清理沙箱预设假图，避免误用演示图扣费；切回沙箱时自动回填默认示例
+      // 切到直连模式时自动清理测试预设假图，避免误用演示图扣费；切回测试时自动回填默认示例
       let nextSlots = s.slotValues;
       if (!v) {
         const cleaned: Record<string, FilledSlotAsset> = {};
@@ -753,7 +752,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         return;
       }
 
-      // 3. 沙箱预演模式：仅允许在节点完成后切换固化
+      // 3. 测试预演模式：仅允许在节点完成后切换固化
       if (
         state.demoMode &&
         (node.pinnable || node.status === "succeeded" || node.status === "cached")
@@ -992,7 +991,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         createdAt: new Date(now).toLocaleTimeString("zh-CN", { hour12: false }),
         startedAt: now,
         liveStatus: "planning",
-        liveTitle: state.demoMode ? "沙箱预演 · 规划任务…" : "正在连接 Mivo 与 LLM…",
+        liveTitle: state.demoMode ? "测试预演 · 规划任务…" : "正在连接 Mivo 与 LLM…",
         dagName: wf?.name ?? getTargetLabel(target),
         dagNodes: initialNodes,
         dagEdges: initialEdges,
@@ -1254,30 +1253,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
       } finally {
         if (taskControllers.get(task.id) === ac) taskControllers.delete(task.id);
       }
-    },
-
-    triggerUnknownPreview: () => {
-      const task = selectActiveTask(get());
-      if (!task) return;
-      const targetNode = task.dagNodes.find((n) => n.kind === "generate");
-      if (!targetNode) return;
-      patchTask(task.id, (t) => ({
-        ...t,
-        liveStatus: "unknown",
-        liveTitle: "结果不明 · 已熔断防双扣",
-        dagNodes: t.dagNodes.map((n) => (n.id === targetNode.id ? { ...n, status: "unknown" } : n)),
-        steps: [
-          ...t.steps.filter((st) => st.id !== "step-unknown"),
-          {
-            id: "step-unknown",
-            nodeId: targetNode.id,
-            title: `${targetNode.title} 上游状态不明`,
-            tag: "UNKNOWN GUARD",
-            status: "unknown",
-            detail: "已阻断自动重发，请核实后再人工放行 #resume",
-          },
-        ],
-      }));
     },
 
     resolveUnknown: async () => {

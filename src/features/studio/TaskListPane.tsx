@@ -95,7 +95,7 @@ function TaskCard({
               >
                 <ThumbMediaView art={art} mode="card" className="absolute inset-0" />
                 {i === previewOutputs.length - 1 && extraCount > 0 && (
-                  <span className="absolute inset-0 flex items-center justify-center bg-black/55 font-mono text-[13px] font-semibold text-white backdrop-blur-[2px]">
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/55 font-mono text-[13px] font-semibold text-white">
                     +{extraCount}
                   </span>
                 )}
@@ -233,30 +233,10 @@ function TaskCard({
 
 export function TaskListPane() {
   const { tasks, activeTaskId, selectTask } = useStudioStore();
-  const runningCount = tasks.filter(
-    (t) => t.liveStatus === "planning" || t.liveStatus === "running",
-  ).length;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center justify-between px-4 pt-2 pb-2 sm:px-5">
-        <div className="flex items-center gap-2">
-          <span className="text-[12px] font-semibold tracking-[0.02em] text-ink-secondary">
-            任务队列
-          </span>
-          <span className="rounded-full bg-rail px-2 py-0.5 font-mono text-[10.5px] text-ink-muted">
-            {tasks.length}
-          </span>
-        </div>
-        {runningCount > 0 && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-2.5 py-0.5 font-mono text-[10.5px] text-lavender">
-            <span className="orb-breathe size-1.5 rounded-full bg-lavender" />
-            {runningCount} 运行中
-          </span>
-        )}
-      </div>
-
-      <div className="thin-scroll flex-1 overflow-y-auto px-3 pb-3 sm:px-4">
+      <div className="thin-scroll flex-1 overflow-y-auto px-3 pt-2 pb-3 sm:px-4">
         <div className="flex flex-col gap-2.5">
           <AnimatePresence initial={false}>
             {tasks.map((task) => (

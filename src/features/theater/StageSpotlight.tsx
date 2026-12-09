@@ -1,5 +1,6 @@
 import { GenerativeArt } from "@/components/fx/GenerativeArt";
 import { StageMediaView, ThumbMediaView } from "@/components/fx/RealMediaView";
+import { RevealEffects } from "@/components/fx/RevealEffects";
 import { cn } from "@/lib/utils";
 import { selectActiveTask, useStudioStore } from "@/store/studio-store";
 import {
@@ -17,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, useSpring, useTransform } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const DEVELOP_PALETTE: [string, string, string] = ["#110e2a", "#745ef5", "#58e0d1"];
 
@@ -154,6 +155,47 @@ export function StageSpotlight() {
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1600);
   };
+
+  // ── 结果揭示特效：新产物出现 → 模糊显影 + 光扫；工作流整体完成 → 再加光晕与星屑 ──
+  const seenRef = useRef<{ task: string; ids: Set<string>; status: string }>({
+    task: "",
+    ids: new Set(),
+    status: "idle",
+  });
+  const [revealIds, setRevealIds] = useState<Set<string>>(new Set());
+  const [finalKey, setFinalKey] = useState<number | null>(null);
+  const [revealKey, setRevealKey] = useState(0);
+  const revealTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (!activeTask) return;
+    const seen = seenRef.current;
+    if (seen.task !== activeTask.id) {
+      seenRef.current = {
+        task: activeTask.id,
+        ids: new Set(activeTask.outputs.map((o) => o.id)),
+        status: activeTask.liveStatus,
+      };
+      return;
+    }
+    const fresh = activeTask.outputs.filter((o) => !seen.ids.has(o.id));
+    for (const o of fresh) seen.ids.add(o.id);
+    const justFinished =
+      (seen.status === "running" || seen.status === "planning") &&
+      activeTask.liveStatus === "succeeded";
+    seen.status = activeTask.liveStatus;
+    if (fresh.length === 0 && !justFinished) return;
+    setRevealIds(new Set(fresh.map((o) => o.id)));
+    setRevealKey((k) => k + 1);
+    if (justFinished) setFinalKey(Date.now());
+    window.clearTimeout(revealTimer.current);
+    revealTimer.current = window.setTimeout(() => {
+      setRevealIds(new Set());
+      setFinalKey(null);
+    }, 1500);
+  }, [activeTask]);
+
+  useEffect(() => () => window.clearTimeout(revealTimer.current), []);
 
   const stageGroupId = `stage-${activeTask?.id ?? "none"}-${inspectedNodeId ?? "all"}`;
 
@@ -497,7 +539,12 @@ export function StageSpotlight() {
                       transition={STAGE_SPRING}
                       className="absolute inset-0 overflow-hidden rounded-[24px]"
                     >
-                      <StageMediaView art={hero} />
+                      <div
+                        key={revealIds.has(hero.id) ? `reveal-${revealKey}` : "still"}
+                        className={cn("absolute inset-0", revealIds.has(hero.id) && "reveal-in")}
+                      >
+                        <StageMediaView art={hero} />
+                      </div>
                     </motion.div>
                   </AnimatePresence>
 
@@ -605,6 +652,10 @@ export function StageSpotlight() {
               )
             )}
           </LayoutGroup>
+
+          {(revealIds.size > 0 || finalKey !== null) && !showDeveloping && (
+            <RevealEffects key={`fx-${revealKey}`} final={finalKey !== null && !inspectedNodeId} />
+          )}
         </div>
       </div>
 
@@ -617,7 +668,7 @@ export function StageSpotlight() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
             onClick={() => setLightboxId(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/88 p-4 backdrop-blur-sm sm:p-10"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/92 p-4 sm:p-10"
           >
             <motion.div
               initial={{ scale: 0.94, opacity: 0 }}

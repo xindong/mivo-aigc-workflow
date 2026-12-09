@@ -1,10 +1,34 @@
+import { useJustCompleted } from "@/components/fx/RevealEffects";
+import { SHOW_PIN_UI } from "@/lib/feature-flags";
 import { KIND_META } from "@/lib/kind-meta";
 import type { DagDisplayEdge, DagDisplayNode } from "@/lib/studio-types";
 import { cn } from "@/lib/utils";
 import { selectActiveTask, useStudioStore } from "@/store/studio-store";
 import { AlertCircle, Loader2, Pin, RotateCcw } from "lucide-react";
 import { motion } from "motion/react";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { NodeParamsPanel } from "./NodeParamsPanel";
+
+/** 流动彗星的分层：宽而淡的光晕 → 渐亮的尾迹 → 细而亮的头部（头部对齐同一前沿）。 */
+const COMET_LAYERS = [
+  { key: "halo", len: 30, width: 6, stroke: "#745ef5", opacity: 0.16 },
+  { key: "tail", len: 26, width: 2.2, stroke: "#745ef5", opacity: 0.45 },
+  { key: "mid", len: 14, width: 2.4, stroke: "#ac98ff", opacity: 0.85 },
+  { key: "head", len: 5, width: 2.8, stroke: "#58e0d1", opacity: 1 },
+  { key: "core", len: 2, width: 1.4, stroke: "#ffffff", opacity: 1 },
+] as const;
+
+function isDoneStatus(s: string): boolean {
+  return s === "succeeded" || s === "cached";
+}
 
 interface EdgePath {
   id: string;
@@ -28,6 +52,11 @@ export function DagRibbon({
   const inspectedNodeId = activeTask?.inspectedNodeId ?? null;
   const outputs = activeTask?.outputs ?? [];
   const isTaskBusy = activeTask?.liveStatus === "running" || activeTask?.liveStatus === "planning";
+  const justDone = useJustCompleted(
+    Object.fromEntries(nodes.map((n) => [n.id, n.status])),
+    isDoneStatus,
+    activeTask?.id ?? "",
+  );
   const genNodes = nodes.filter((n) => n.kind === "generate");
   const pinnableGenNodes = genNodes.filter((n) => n.pinnable || n.pinned);
   const pinnedGenNodes = genNodes.filter((n) => n.pinned);
@@ -92,7 +121,7 @@ export function DagRibbon({
 
   return (
     <div className="px-4 pt-5 sm:px-6">
-      <div className="mx-auto max-w-[920px] rounded-[22px] bg-white/[0.035] p-4 ring-1 ring-white/[0.08] backdrop-blur-md">
+      <div className="mx-auto max-w-[920px] rounded-[22px] bg-surface/90 p-4 ring-1 ring-white/[0.08]">
         <div className="mb-2.5 flex items-center justify-between gap-2">
           <div className="flex items-baseline gap-2.5">
             <span className="font-serif text-[21px] leading-none text-white">{name}</span>
@@ -101,7 +130,8 @@ export function DagRibbon({
             </span>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-1.5">
-            {!isTaskBusy &&
+            {SHOW_PIN_UI &&
+              !isTaskBusy &&
               pinnableGenNodes.length > 0 &&
               pinnedGenNodes.length < pinnableGenNodes.length && (
                 <button
@@ -114,7 +144,7 @@ export function DagRibbon({
                   <span>{genNodes.length > 1 ? "Pin 全部" : "固化节点"}</span>
                 </button>
               )}
-            {!isTaskBusy && pinnedGenNodes.length > 0 && (
+            {SHOW_PIN_UI && !isTaskBusy && pinnedGenNodes.length > 0 && (
               <button
                 type="button"
                 onClick={() => void rerunActiveTaskWithPins()}
@@ -169,20 +199,31 @@ export function DagRibbon({
                   />
                   {p.flowing && (
                     <>
+                      {/* 底线：淡色渐变，表明这条边正在传递 */}
                       <path
                         d={p.d}
                         fill="none"
                         stroke={`url(#${gradId})`}
-                        strokeWidth={2}
+                        strokeOpacity={0.28}
+                        strokeWidth={1.6}
                         strokeLinecap="round"
-                        className="edge-flow-active"
                       />
-                      <circle r="3.5" fill="#fff">
-                        <animateMotion dur="1s" repeatCount="indefinite" path={p.d} />
-                      </circle>
-                      <circle r="8" fill="#ac98ff" opacity="0.35">
-                        <animateMotion dur="1s" repeatCount="indefinite" path={p.d} />
-                      </circle>
+                      {/* 彗星：光晕 + 尾迹 + 亮头，共用同一条路径，纯 stroke-dashoffset 位移 */}
+                      {COMET_LAYERS.map((layer) => (
+                        <path
+                          key={layer.key}
+                          d={p.d}
+                          pathLength={100}
+                          fill="none"
+                          stroke={layer.stroke}
+                          strokeOpacity={layer.opacity}
+                          strokeWidth={layer.width}
+                          strokeLinecap="round"
+                          strokeDasharray={`${layer.len} 300`}
+                          className="edge-comet"
+                          style={{ "--L": `${layer.len}px` } as CSSProperties}
+                        />
+                      ))}
                     </>
                   )}
                 </g>
@@ -210,7 +251,7 @@ export function DagRibbon({
                         }}
                         title={node.kind === "end" ? "查看全部最终结果" : "查看本轮前置素材与选项"}
                         className={cn(
-                          "flex size-5 cursor-pointer items-center justify-center rounded-full ring-1 transition-all duration-300",
+                          "relative flex size-5 cursor-pointer items-center justify-center rounded-full ring-1 transition-all duration-300",
                           isStartInspected
                             ? "bg-primary/30 ring-primary shadow-[0_0_0_3px_rgba(116,94,245,0.3)]"
                             : ok
@@ -219,6 +260,9 @@ export function DagRibbon({
                           isEndAll && "shadow-[0_0_0_3px_rgba(111,211,154,0.22)]",
                         )}
                       >
+                        {justDone.has(node.id) && (
+                          <span className="node-ring pointer-events-none absolute inset-0 rounded-full ring-2 ring-mint/70" />
+                        )}
                         <span
                           className={cn(
                             "size-2 rounded-full transition-colors",
@@ -267,6 +311,9 @@ export function DagRibbon({
                                   : "ring-white/12 hover:ring-white/30",
                       )}
                     >
+                      {justDone.has(node.id) && (
+                        <span className="node-ring pointer-events-none absolute inset-0 rounded-[16px] ring-2 ring-mint/70" />
+                      )}
                       <button
                         type="button"
                         onClick={() => setInspectedNodeId(node.id)}
@@ -296,7 +343,7 @@ export function DagRibbon({
                             <span className="truncate text-[13px] font-medium leading-tight text-white/95">
                               {node.title}
                             </span>
-                            {node.pinned && (
+                            {SHOW_PIN_UI && node.pinned && (
                               <span className="shrink-0 rounded bg-sun/15 px-1 py-0.5 font-mono text-[9px] leading-none font-semibold text-sun ring-1 ring-sun/30">
                                 0-LLM
                               </span>
@@ -315,12 +362,14 @@ export function DagRibbon({
                             {isFailed
                               ? "执行失败"
                               : isRunning
-                                ? node.pinned
+                                ? SHOW_PIN_UI && node.pinned
                                   ? "0-LLM 直连中…"
                                   : "执行中…"
                                 : node.elapsedMs !== undefined
                                   ? `${node.elapsedMs}ms`
-                                  : (node.pinnedAddress ?? node.capabilityId ?? node.kind)}
+                                  : ((SHOW_PIN_UI ? node.pinnedAddress : undefined) ??
+                                    node.capabilityId ??
+                                    node.kind)}
                           </div>
                         </div>
                       </button>
@@ -331,7 +380,8 @@ export function DagRibbon({
                             {nodeArtifactCount}
                           </span>
                         )}
-                        {node.kind === "generate" &&
+                        {SHOW_PIN_UI &&
+                          node.kind === "generate" &&
                           (() => {
                             const canTogglePin = Boolean(node.pinned || node.pinnable);
                             return (
@@ -371,6 +421,24 @@ export function DagRibbon({
             ))}
           </div>
         </div>
+
+        {activeTask &&
+          inspectedNodeId &&
+          (() => {
+            const node = nodes.find(
+              (n) => n.id === inspectedNodeId && n.kind !== "start" && n.kind !== "end",
+            );
+            return node ? (
+              <NodeParamsPanel
+                key={node.id}
+                task={activeTask}
+                node={node}
+                nodes={nodes}
+                edges={edges}
+                onClose={() => setInspectedNodeId(null)}
+              />
+            ) : null;
+          })()}
       </div>
     </div>
   );

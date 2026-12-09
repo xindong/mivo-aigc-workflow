@@ -15,14 +15,13 @@ import {
   GitBranch,
   ImagePlus,
   Layers,
-  SlidersHorizontal,
   Sparkles,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ChangeEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { CapabilityPicker } from "./CapabilityPicker";
-import { CompactPrepDrawer, WorkflowAssetStrip, WorkflowOptionChips } from "./WorkflowPrepPanel";
+import { InlineParamSelect, WorkflowPrepForm } from "./WorkflowPrepPanel";
 
 const HERO_PHRASES = [
   "一只穿宇航服的柴犬，漂浮在粉色星云里…",
@@ -93,21 +92,8 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
   } = useStudioStore();
 
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [compactPrepOpen, setCompactPrepOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const compactPrepRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!compactPrepOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (compactPrepRef.current && !compactPrepRef.current.contains(e.target as Node)) {
-        setCompactPrepOpen(false);
-      }
-    };
-    window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
-  }, [compactPrepOpen]);
 
   const hasText = prompt.trim().length > 0;
   const activeCap =
@@ -119,7 +105,6 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
   const wfSlots = activeWf?.inputSlots ?? [];
   const wfOptions = activeWf?.inputOptions ?? [];
   const hasWfPrep = Boolean(activeWf && (wfSlots.length > 0 || wfOptions.length > 0));
-  const filledSlotCount = wfSlots.filter((s) => Boolean(slotValues[s.key])).length;
 
   const submitValidation = getSubmitValidation({
     target,
@@ -155,7 +140,6 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
 
   const handleSubmit = () => {
     if (!canSubmit) return;
-    setCompactPrepOpen(false);
     void submitPrompt();
   };
 
@@ -174,45 +158,8 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
         ? "启动管线"
         : "生成";
 
-  const optionPreview = wfOptions
-    .slice(0, 2)
-    .map((o) => quickParams[o.key] ?? o.defaultValue)
-    .join(" · ");
-
   return (
     <div className="relative">
-      {/* Compact-mode upward drawer for editing workflow slots & options */}
-      {compact && activeWf && hasWfPrep && (
-        <div ref={compactPrepRef} className="relative">
-          <AnimatePresence>
-            {compactPrepOpen && (
-              <motion.div
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 4 }}
-                transition={{ duration: 0.15 }}
-                className="absolute right-0 bottom-[calc(100%+6px)] left-0 z-50 max-h-[65vh] overflow-y-auto rounded-[12px] border border-line-strong bg-surface shadow-[0_28px_70px_-20px_rgba(0,0,0,0.92)]"
-              >
-                <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
-                  <span className="text-[12.5px] font-semibold text-ink">
-                    {activeWf.name} · 素材与选项
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setCompactPrepOpen(false)}
-                    aria-label="收起配置"
-                    className="flex size-6 cursor-pointer items-center justify-center rounded-full bg-white/[0.08] text-ink-secondary hover:bg-white/15 hover:text-ink"
-                  >
-                    <X className="size-3.5" />
-                  </button>
-                </div>
-                <CompactPrepDrawer workflow={activeWf} />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      )}
-
       <div
         className={cn(
           "relative border bg-surface/96 shadow-[0_22px_55px_-28px_rgba(0,0,0,0.75)] transition-colors duration-150",
@@ -221,37 +168,8 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
         )}
       >
         <div className="relative">
-          {/* Compact-mode summary strip */}
-          {compact && activeWf && hasWfPrep && (
-            <div className="flex items-center justify-between gap-2 border-b border-line/80 px-2.5 py-1.5">
-              <div className="flex min-w-0 items-center gap-1.5 text-[11.5px]">
-                {wfSlots.length > 0 && (
-                  <span
-                    className={cn(
-                      "shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px]",
-                      missingSlots.length > 0 ? "bg-warn/20 text-warn" : "bg-mint/15 text-mint",
-                    )}
-                  >
-                    素材 {filledSlotCount}/{wfSlots.length}
-                  </span>
-                )}
-                {optionPreview && (
-                  <span className="truncate text-ink-secondary">{optionPreview}</span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setCompactPrepOpen((v) => !v)}
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md bg-primary/15 px-2 py-1 text-[11px] font-medium text-lavender transition-colors hover:bg-primary hover:text-white"
-              >
-                <SlidersHorizontal className="size-3" />
-                配置
-              </button>
-            </div>
-          )}
-
-          {/* Top visual asset strip (shown for any workflow with named slots) */}
-          {!compact && activeWf && wfSlots.length > 0 && <WorkflowAssetStrip workflow={activeWf} />}
+          {/* 素材插槽 + 下拉选项：常驻在输入框上方（首页与任务页一致） */}
+          {activeWf && hasWfPrep && <WorkflowPrepForm workflow={activeWf} />}
 
           {/* Free-form attachments (for auto / single-cap without named slots) */}
           <AnimatePresence initial={false}>
@@ -431,11 +349,7 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
                   </button>
                 )}
 
-                <CapabilityPicker
-                  open={pickerOpen}
-                  onClose={() => setPickerOpen(false)}
-                  alignUp={compact}
-                />
+                <CapabilityPicker open={pickerOpen} onClose={() => setPickerOpen(false)} />
               </div>
 
               {/* Auto-Workflow multi-step toggle (only in 智能路由 auto mode) */}
@@ -481,34 +395,16 @@ export function PromptComposer({ compact = false }: PromptComposerProps) {
                 </div>
               )}
 
-              {/* Workflow Option Chips (always inline in bottom bar for all workflows) */}
-              {!compact && activeWf && <WorkflowOptionChips workflow={activeWf} />}
-
-              {/* Single-capability quick params */}
-              {activeCap && activeCap.quickParams.length > 0 && (
-                <div className="flex min-w-0 max-w-full flex-wrap rounded-md bg-white/[0.035]">
-                  {activeCap.quickParams.map((qp) => {
-                    const cur = quickParams[qp.key] ?? qp.defaultValue;
-                    const cycle = () => {
-                      const idx = qp.options.indexOf(cur);
-                      const next = qp.options[(idx + 1) % qp.options.length] ?? qp.defaultValue;
-                      setQuickParam(qp.key, next);
-                    };
-                    return (
-                      <button
-                        key={`${activeCap.id}-${qp.key}`}
-                        type="button"
-                        onClick={cycle}
-                        title={`点击切换${qp.label}`}
-                        className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-sm border-r border-line px-1.5 text-[11px] text-ink-secondary transition-colors last:border-r-0 hover:bg-white/[0.07] hover:text-ink"
-                      >
-                        <span className="text-ink-muted">{qp.label}</span>
-                        <span className="font-mono font-medium text-ink">{cur}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              {/* Single-capability quick params: dropdowns (auto up/down) */}
+              {activeCap?.quickParams.map((qp) => (
+                <InlineParamSelect
+                  key={`${activeCap.id}-${qp.key}`}
+                  label={qp.label}
+                  value={quickParams[qp.key] ?? qp.defaultValue}
+                  options={qp.options}
+                  onChange={(v) => setQuickParam(qp.key, v)}
+                />
+              ))}
             </div>
 
             <button

@@ -36,7 +36,7 @@ export interface PlannedWorkflowDraft {
   originalPrompt: string;
   assets: AttachedAsset[];
   params: Record<string, string>;
-  /** 沙箱预演动态规划标记 */
+  /** 测试预演动态规划标记 */
   isSandbox?: boolean;
 }
 

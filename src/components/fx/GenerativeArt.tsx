@@ -104,8 +104,8 @@ export function GenerativeArt({
   const gBg = `bg-${uid}`;
   const gSun = `sun-${uid}`;
   const gOrb = `orb-${uid}`;
-  const fBlur = `blur-${uid}`;
-  const fSoft = `soft-${uid}`;
+  const gGlow = `glow-${uid}`;
+  const gVig = `vig-${uid}`;
 
   return (
     <svg
@@ -138,28 +138,35 @@ export function GenerativeArt({
           <stop offset="0.7" stopColor={accent} />
           <stop offset="1" stopColor={c0} />
         </radialGradient>
-        <filter id={fBlur} x="-50%" y="-50%" width="200%" height="200%">
-          <feGaussianBlur stdDeviation="30" />
-        </filter>
-        <filter id={fSoft} x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur stdDeviation="6" />
-        </filter>
+        <radialGradient id={gGlow}>
+          <stop offset="0" stopColor={accent} stopOpacity="0.55" />
+          <stop offset="1" stopColor={accent} stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={gVig} cx="0.5" cy="0.5" r="0.75">
+          <stop offset="0.45" stopColor="#000" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.4" />
+        </radialGradient>
       </defs>
 
       <rect width={W} height={H} fill={`url(#${gBg})`} />
 
       {art.chosen === "bloom" && (
-        <g filter={`url(#${fBlur})`}>
+        <g>
           {art.blobs.map((b, i) => (
-            <circle
-              key={`b${i.toString()}`}
-              className={i % 2 === 0 ? "art-float" : "art-float-2"}
-              cx={b.cx}
-              cy={b.cy}
-              r={b.r}
-              fill={b.color}
-              opacity={b.op}
-            />
+            <g key={`b${i.toString()}`}>
+              <radialGradient id={`${gBg}-b${i}`}>
+                <stop offset="0" stopColor={b.color} stopOpacity="1" />
+                <stop offset="1" stopColor={b.color} stopOpacity="0" />
+              </radialGradient>
+              <circle
+                className={i % 2 === 0 ? "art-float" : "art-float-2"}
+                cx={b.cx}
+                cy={b.cy}
+                r={b.r * 1.5}
+                fill={`url(#${gBg}-b${i})`}
+                opacity={b.op}
+              />
+            </g>
           ))}
         </g>
       )}
@@ -190,14 +197,7 @@ export function GenerativeArt({
           {art.stars.map((s, i) => (
             <circle key={`s${i.toString()}`} cx={s.x} cy={s.y} r={s.r} fill="#fff" opacity={s.o} />
           ))}
-          <circle
-            cx={W / 2}
-            cy={H / 2 + 10}
-            r={118}
-            fill={accent}
-            opacity="0.35"
-            filter={`url(#${fBlur})`}
-          />
+          <circle cx={W / 2} cy={H / 2 + 10} r={150} fill={`url(#${gGlow})`} />
           <g className="art-spin">
             {[150, 128, 106].map((rx, i) => (
               <ellipse
@@ -220,7 +220,7 @@ export function GenerativeArt({
 
       {art.chosen === "prism" && (
         <g style={{ mixBlendMode: "screen" }}>
-          <g filter={`url(#${fSoft})`}>
+          <g>
             {art.shards.map((s, i) => (
               <polygon
                 key={`p${i.toString()}`}
@@ -269,15 +269,7 @@ export function GenerativeArt({
       )}
 
       {/* Cinematic vignette */}
-      <rect
-        width={W}
-        height={H}
-        fill="none"
-        stroke="#000"
-        strokeOpacity="0.25"
-        strokeWidth="90"
-        filter={`url(#${fBlur})`}
-      />
+      <rect width={W} height={H} fill={`url(#${gVig})`} />
     </svg>
   );
 }

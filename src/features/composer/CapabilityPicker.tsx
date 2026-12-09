@@ -26,7 +26,6 @@ function KindIcon({ kind }: { kind: MediaKind }) {
 interface CapabilityPickerProps {
   open: boolean;
   onClose: () => void;
-  alignUp?: boolean;
 }
 
 const listVariants = {
@@ -37,7 +36,7 @@ const itemVariants = {
   show: { opacity: 1, x: 0 },
 };
 
-export function CapabilityPicker({ open, onClose, alignUp = false }: CapabilityPickerProps) {
+export function CapabilityPicker({ open, onClose }: CapabilityPickerProps) {
   const { target, setTarget, demoMode, mivoConfig, llmConfig } = useStudioStore();
   const [tab, setTab] = useState<"workflows" | "capabilities">(
     target.type === "capability" ? "capabilities" : "workflows",
@@ -79,15 +78,13 @@ export function CapabilityPicker({ open, onClose, alignUp = false }: CapabilityP
       {open && (
         <motion.div
           ref={ref}
-          initial={{ opacity: 0, y: alignUp ? 4 : -4 }}
+          initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: alignUp ? 4 : -4 }}
+          exit={{ opacity: 0, y: 4 }}
           transition={{ duration: 0.15 }}
           className={cn(
-            "absolute right-2.5 left-2.5 z-40 overflow-hidden rounded-[12px] sm:right-auto sm:left-0 sm:w-[356px] border border-line bg-surface/96 p-1.5 shadow-[0_30px_70px_-24px_rgba(0,0,0,0.45)] backdrop-blur-md",
-            alignUp
-              ? "bottom-[calc(100%+6px)]"
-              : "bottom-[calc(100%+6px)] sm:top-[calc(100%+6px)] sm:bottom-auto",
+            "absolute right-2.5 left-2.5 z-40 overflow-hidden rounded-[12px] sm:right-auto sm:left-0 sm:w-[356px] border border-line bg-surface/96 p-1.5 shadow-[0_30px_70px_-24px_rgba(0,0,0,0.45)]",
+            "bottom-[calc(100%+6px)]",
           )}
         >
           <button

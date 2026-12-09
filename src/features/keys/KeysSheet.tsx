@@ -113,7 +113,7 @@ export function KeysSheet() {
         >
           <div className="min-w-0 pr-3">
             <div className="flex items-center gap-2 text-[13.5px] font-semibold">
-              <span>{demoMode ? "沙箱预演模式" : "真实直连模式"}</span>
+              <span>{demoMode ? "测试预演模式" : "真实直连模式"}</span>
               <span
                 className={cn(
                   "rounded px-1.5 py-0.5 font-mono text-[9.5px] leading-none",

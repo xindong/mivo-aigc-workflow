@@ -218,7 +218,7 @@ export function MivoAssetPickerSheet() {
       ) : (
         <div className="flex flex-col gap-3 px-4 pb-5">
           {/* Filter & Search Toolbar */}
-          <div className="sticky top-0 z-10 flex flex-col gap-2 bg-canvas/95 pt-1 pb-2 backdrop-blur-md">
+          <div className="sticky top-0 z-10 flex flex-col gap-2 bg-canvas/95 pt-1 pb-2">
             <div className="flex items-center gap-1.5">
               <Segmented
                 layoutId="mivo-library-provider"
@@ -358,7 +358,7 @@ export function MivoAssetPickerSheet() {
                             <div className="absolute top-1.5 right-1.5 left-1.5 flex items-center justify-between gap-1">
                               <span
                                 className={cn(
-                                  "rounded px-1.5 py-0.5 text-[9px] font-medium backdrop-blur-sm",
+                                  "rounded px-1.5 py-0.5 text-[9px] font-medium",
                                   item.source === "upload"
                                     ? "bg-black/60 text-white/85"
                                     : "bg-primary/70 text-white",
@@ -378,7 +378,7 @@ export function MivoAssetPickerSheet() {
                             </div>
 
                             {busy && (
-                              <div className="absolute inset-0 flex items-center justify-center bg-black/60 backdrop-blur-[2px]">
+                              <div className="absolute inset-0 flex items-center justify-center bg-black/60">
                                 <Loader2 className="size-5 animate-spin text-white" />
                               </div>
                             )}

@@ -20,14 +20,95 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 
-function useOutsideClose(open: boolean, onClose: () => void) {
-  const ref = useRef<HTMLDivElement>(null);
+/** 把 [items] 均衡切成若干行：每行最多 max 个，且每行内的元素总是占满整行宽度。 */
+function balancedRows<T>(items: T[], max = 3): T[][] {
+  if (items.length === 0) return [];
+  const rowCount = Math.ceil(items.length / max);
+  const base = Math.floor(items.length / rowCount);
+  const extra = items.length % rowCount;
+  const rows: T[][] = [];
+  let cursor = 0;
+  for (let i = 0; i < rowCount; i += 1) {
+    const size = base + (i < extra ? 1 : 0);
+    rows.push(items.slice(cursor, cursor + size));
+    cursor += size;
+  }
+  return rows;
+}
+
+/**
+ * 锚定在触发元素旁的浮层（portal + fixed）：优先向上弹出，空间不足自动向下，
+ * 不会被带 overflow 的父容器裁切。
+ */
+function AnchoredMenu({
+  anchorRef,
+  open,
+  onClose,
+  width,
+  matchWidth = false,
+  minWidth = 0,
+  children,
+}: {
+  anchorRef: RefObject<HTMLElement | null>;
+  open: boolean;
+  onClose: () => void;
+  width?: number;
+  matchWidth?: boolean;
+  minWidth?: number;
+  children: ReactNode;
+}) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{
+    left: number;
+    width?: number;
+    top?: number;
+    bottom?: number;
+    maxHeight: number;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const update = () => {
+      const r = anchorRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const above = r.top - 12;
+      const below = window.innerHeight - r.bottom - 12;
+      const up = above >= 200 || above >= below;
+      const w = matchWidth ? Math.max(r.width, minWidth) : width;
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - (w ?? 0) - 8));
+      setPos({
+        left,
+        width: w,
+        maxHeight: Math.max(120, Math.min(up ? above : below, 360)),
+        ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }),
+      });
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [open, anchorRef, matchWidth, minWidth, width]);
+
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+      const t = e.target as Node;
+      if (menuRef.current?.contains(t) || anchorRef.current?.contains(t)) return;
+      onClose();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -38,8 +119,33 @@ function useOutsideClose(open: boolean, onClose: () => void) {
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [open, onClose]);
-  return ref;
+  }, [open, onClose, anchorRef]);
+
+  return createPortal(
+    <AnimatePresence>
+      {open && pos && (
+        <motion.div
+          ref={menuRef}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.12 }}
+          style={{
+            position: "fixed",
+            left: pos.left,
+            width: pos.width,
+            top: pos.top,
+            bottom: pos.bottom,
+            maxHeight: pos.maxHeight,
+          }}
+          className="thin-scroll z-[80] overflow-y-auto rounded-[12px] border border-line-strong bg-surface p-1.5 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.88)]"
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body,
+  );
 }
 
 /**
@@ -50,7 +156,6 @@ export function VisualSlotTile({
   slot,
   value,
   tall = false,
-  alignUp = false,
   showPresets = true,
   onSelectPreset,
   onPickFromMivo,
@@ -60,7 +165,6 @@ export function VisualSlotTile({
   slot: WorkflowAssetSlot;
   value?: FilledSlotAsset;
   tall?: boolean;
-  alignUp?: boolean;
   showPresets?: boolean;
   onSelectPreset: (preset: PresetAssetItem) => void;
   onPickFromMivo: () => void;
@@ -71,7 +175,7 @@ export function VisualSlotTile({
   const [playingUrl, setPlayingUrl] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const hostRef = useOutsideClose(openPresets, () => setOpenPresets(false));
+  const hostRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     return () => {
@@ -102,10 +206,10 @@ export function VisualSlotTile({
   };
 
   const missingRequired = Boolean(slot.required && !value);
-  const tileHeight = tall ? "h-[152px]" : "h-[72px]";
+  const tileHeight = tall ? "h-[152px]" : "h-[108px]";
 
   return (
-    <div ref={hostRef} className="relative">
+    <div ref={hostRef} className="@container relative">
       <input
         ref={fileRef}
         type="file"
@@ -186,26 +290,28 @@ export function VisualSlotTile({
             </button>
           </div>
 
-          {/* Bottom bar: asset name + clean swap actions */}
-          <div className="absolute inset-x-2 bottom-1.5 flex items-center justify-between gap-1.5">
-            <span className="truncate text-[11px] font-medium text-white/90 drop-shadow-sm">
+          {/* Bottom: asset name + icon-only swap actions */}
+          <div className="absolute inset-x-1.5 bottom-1.5 flex flex-col gap-1">
+            <span className="truncate px-0.5 text-[10.5px] font-medium text-white/90 drop-shadow-sm">
               {value.name}
             </span>
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex items-center justify-end gap-1">
               <button
                 type="button"
                 onClick={onPickFromMivo}
                 title="从 Mivo 资产库更换"
+                aria-label="从 Mivo 资产库更换"
                 className="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-full bg-black/65 px-1.5 text-[10px] font-medium text-lavender transition-colors hover:bg-primary hover:text-white"
               >
                 <Cloud className="size-2.5" />
-                <span>Mivo</span>
+                <span className="hidden @[150px]:inline">Mivo</span>
               </button>
               {showPresets && slot.presets.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setOpenPresets((v) => !v)}
                   title="更换预制素材"
+                  aria-label="更换预制素材"
                   className={cn(
                     "inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-full px-1.5 text-[10px] font-medium transition-colors",
                     openPresets
@@ -214,7 +320,7 @@ export function VisualSlotTile({
                   )}
                 >
                   <Library className="size-2.5" />
-                  <span>预制</span>
+                  <span className="hidden @[150px]:inline">预制</span>
                 </button>
               )}
               <button
@@ -264,7 +370,8 @@ export function VisualSlotTile({
               className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-primary/22 px-2 text-[10.5px] font-medium text-lavender transition-colors hover:bg-primary hover:text-white"
             >
               <Cloud className="size-2.5" />
-              Mivo 资产库
+              <span>Mivo</span>
+              <span className="hidden @[170px]:inline">资产库</span>
             </button>
             <button
               type="button"
@@ -281,7 +388,7 @@ export function VisualSlotTile({
                 className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-white/[0.05] px-2 text-[10.5px] text-ink-secondary transition-colors hover:bg-primary hover:text-white"
               >
                 <Library className="size-2.5" />
-                预制
+                <span className="hidden @[150px]:inline">预制</span>
               </button>
             )}
           </div>
@@ -289,263 +396,280 @@ export function VisualSlotTile({
       )}
 
       {/* Preset library popover */}
-      <AnimatePresence>
-        {openPresets && (
-          <motion.div
-            initial={{ opacity: 0, y: alignUp ? 4 : -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: alignUp ? 4 : -4 }}
-            transition={{ duration: 0.14 }}
-            className={cn(
-              "absolute left-0 z-50 w-[264px] max-w-[calc(100vw-48px)] rounded-[10px] border border-line-strong bg-surface p-2.5 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.88)]",
-              alignUp ? "bottom-[calc(100%+8px)]" : "top-[calc(100%+8px)]",
-            )}
-          >
-            <div className="mb-2 flex items-center justify-between px-0.5">
-              <span className="text-[11px] font-medium text-ink-secondary">选择{slot.label}</span>
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white/[0.07] px-2 py-0.5 text-[10px] text-ink-secondary transition-colors hover:bg-primary hover:text-white"
-              >
-                <Upload className="size-2.5" />
-                本地上传
-              </button>
-            </div>
+      <AnchoredMenu
+        anchorRef={hostRef}
+        open={openPresets}
+        onClose={() => setOpenPresets(false)}
+        width={264}
+      >
+        <div>
+          <div className="mb-2 flex items-center justify-between px-0.5">
+            <span className="text-[11px] font-medium text-ink-secondary">选择{slot.label}</span>
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white/[0.07] px-2 py-0.5 text-[10px] text-ink-secondary transition-colors hover:bg-primary hover:text-white"
+            >
+              <Upload className="size-2.5" />
+              本地上传
+            </button>
+          </div>
 
-            {slot.mediaKind === "image" ? (
-              <div className="grid grid-cols-2 gap-1.5">
-                {slot.presets.map((preset) => {
-                  const selected = value?.presetId === preset.id;
-                  return (
+          {slot.mediaKind === "image" ? (
+            <div className="grid grid-cols-2 gap-1.5">
+              {slot.presets.map((preset) => {
+                const selected = value?.presetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectPreset(preset);
+                      setOpenPresets(false);
+                    }}
+                    className={cn(
+                      "relative cursor-pointer overflow-hidden rounded-[10px] bg-stage-3 text-left ring-1 transition-all",
+                      selected ? "ring-2 ring-primary" : "ring-white/10 hover:ring-white/35",
+                    )}
+                  >
+                    <div className="aspect-[4/3] w-full overflow-hidden">
+                      <img
+                        src={preset.url}
+                        alt={preset.label}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="px-2 py-1.5">
+                      <div className="truncate text-[11px] font-medium text-ink">
+                        {preset.label}
+                      </div>
+                      {preset.meta && (
+                        <div className="truncate font-mono text-[9px] text-ink-muted">
+                          {preset.meta}
+                        </div>
+                      )}
+                    </div>
+                    {selected && (
+                      <span className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-white">
+                        <Check className="size-2.5" strokeWidth={3} />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1">
+              {slot.presets.map((preset) => {
+                const selected = value?.presetId === preset.id;
+                const isPlaying = playingUrl === preset.url;
+                return (
+                  <div
+                    key={preset.id}
+                    className={cn(
+                      "flex items-center gap-2 rounded-[10px] p-1.5 ring-1 transition-colors",
+                      selected
+                        ? "bg-primary/15 ring-primary/60"
+                        : "bg-canvas/60 ring-white/[0.06] hover:bg-white/[0.05]",
+                    )}
+                  >
                     <button
-                      key={preset.id}
+                      type="button"
+                      onClick={() => togglePreviewAudio(preset.url)}
+                      aria-label={isPlaying ? "暂停试听" : "试听"}
+                      className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary/25 text-lavender hover:bg-primary hover:text-white"
+                    >
+                      {isPlaying ? (
+                        <Pause className="size-3 fill-current" strokeWidth={0} />
+                      ) : (
+                        <Play className="ml-0.5 size-3 fill-current" strokeWidth={0} />
+                      )}
+                    </button>
+                    <button
                       type="button"
                       onClick={() => {
+                        audioRef.current?.pause();
+                        setPlayingUrl(null);
                         onSelectPreset(preset);
                         setOpenPresets(false);
                       }}
-                      className={cn(
-                        "relative cursor-pointer overflow-hidden rounded-[10px] bg-stage-3 text-left ring-1 transition-all",
-                        selected ? "ring-2 ring-primary" : "ring-white/10 hover:ring-white/35",
-                      )}
+                      className="min-w-0 flex-1 cursor-pointer text-left"
                     >
-                      <div className="aspect-[4/3] w-full overflow-hidden">
-                        <img
-                          src={preset.url}
-                          alt={preset.label}
-                          className="h-full w-full object-cover"
-                        />
+                      <div className="truncate text-[11.5px] font-medium text-ink">
+                        {preset.label}
                       </div>
-                      <div className="px-2 py-1.5">
-                        <div className="truncate text-[11px] font-medium text-ink">
-                          {preset.label}
+                      {preset.meta && (
+                        <div className="truncate font-mono text-[9.5px] text-ink-muted">
+                          {preset.meta}
                         </div>
-                        {preset.meta && (
-                          <div className="truncate font-mono text-[9px] text-ink-muted">
-                            {preset.meta}
-                          </div>
-                        )}
-                      </div>
-                      {selected && (
-                        <span className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-white">
-                          <Check className="size-2.5" strokeWidth={3} />
-                        </span>
                       )}
                     </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="flex flex-col gap-1">
-                {slot.presets.map((preset) => {
-                  const selected = value?.presetId === preset.id;
-                  const isPlaying = playingUrl === preset.url;
-                  return (
-                    <div
-                      key={preset.id}
-                      className={cn(
-                        "flex items-center gap-2 rounded-[10px] p-1.5 ring-1 transition-colors",
-                        selected
-                          ? "bg-primary/15 ring-primary/60"
-                          : "bg-canvas/60 ring-white/[0.06] hover:bg-white/[0.05]",
-                      )}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => togglePreviewAudio(preset.url)}
-                        aria-label={isPlaying ? "暂停试听" : "试听"}
-                        className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary/25 text-lavender hover:bg-primary hover:text-white"
-                      >
-                        {isPlaying ? (
-                          <Pause className="size-3 fill-current" strokeWidth={0} />
-                        ) : (
-                          <Play className="ml-0.5 size-3 fill-current" strokeWidth={0} />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          audioRef.current?.pause();
-                          setPlayingUrl(null);
-                          onSelectPreset(preset);
-                          setOpenPresets(false);
-                        }}
-                        className="min-w-0 flex-1 cursor-pointer text-left"
-                      >
-                        <div className="truncate text-[11.5px] font-medium text-ink">
-                          {preset.label}
-                        </div>
-                        {preset.meta && (
-                          <div className="truncate font-mono text-[9.5px] text-ink-muted">
-                            {preset.meta}
-                          </div>
-                        )}
-                      </button>
-                      {selected && <Check className="size-3.5 shrink-0 text-primary" />}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+                    {selected && <Check className="size-3.5 shrink-0 text-primary" />}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </AnchoredMenu>
     </div>
   );
 }
 
-/**
- * Compact inline option chip for the bottom toolbar — replaces noisy 12-pill walls
- * with clean director-grade dropdown chips.
- */
-function OptionChip({
+/** 下拉选项字段：标题在上，下拉框在下，占满所在列宽度；浮层优先向上弹出。 */
+function OptionField({
   option,
   value,
-  alignUp = false,
   onChange,
 }: {
   option: WorkflowOptionDef;
   value: string;
-  alignUp?: boolean;
   onChange: (next: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const hostRef = useOutsideClose(open, () => setOpen(false));
+  const btnRef = useRef<HTMLButtonElement>(null);
 
   return (
-    <div
-      ref={hostRef}
-      className="min-w-0 max-w-full border-r border-line last:border-r-0 sm:relative"
-    >
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="truncate px-0.5 text-[11px] font-medium text-ink-muted">{option.label}</span>
       <button
+        ref={btnRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
+        aria-haspopup="listbox"
         title={`${option.label}：${value}`}
         className={cn(
-          "flex h-[26px] max-w-full cursor-pointer items-center gap-1 px-2 text-[11px] transition-colors",
+          "flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] border px-3 text-[12.5px] transition-colors",
           open
-            ? "bg-primary/20 text-lavender"
-            : "text-ink-secondary hover:bg-white/[0.07] hover:text-ink",
+            ? "border-primary/70 bg-primary/10 text-ink"
+            : "border-line-strong bg-white/[0.03] text-ink hover:border-white/30 hover:bg-white/[0.06]",
         )}
       >
-        <span className="truncate font-medium text-ink/90">{value}</span>
+        <span className="truncate font-medium">{value}</span>
         <ChevronDown
           className={cn(
-            "size-3 shrink-0 opacity-55 transition-transform duration-200",
-            open && "rotate-180",
+            "size-3.5 shrink-0 text-ink-muted transition-transform duration-200",
+            open && "rotate-180 text-lavender",
           )}
         />
       </button>
-
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: alignUp ? 4 : -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: alignUp ? 4 : -4 }}
-            transition={{ duration: 0.13 }}
-            className={cn(
-              "absolute right-2.5 left-2.5 z-50 min-w-[144px] rounded-[10px] border border-line-strong bg-surface p-1 sm:right-auto sm:left-0 sm:w-max shadow-[0_20px_50px_-14px_rgba(0,0,0,0.85)]",
-              alignUp
-                ? "bottom-[calc(100%+6px)]"
-                : "bottom-[calc(100%+6px)] sm:top-[calc(100%+6px)] sm:bottom-auto",
-            )}
-          >
-            <div className="px-2.5 pt-1 pb-1 text-[10.5px] font-medium text-ink-muted">
-              {option.label}
-            </div>
-            {option.options.map((choice) => {
-              const active = choice === value;
-              return (
-                <button
-                  key={choice}
-                  type="button"
-                  onClick={() => {
-                    onChange(choice);
-                    setOpen(false);
-                  }}
-                  className={cn(
-                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] transition-colors",
-                    active
-                      ? "bg-primary/18 font-medium text-lavender"
-                      : "text-ink-secondary hover:bg-white/[0.05] hover:text-ink",
-                  )}
-                >
-                  <span>{choice}</span>
-                  {active && <Check className="size-3.5 text-primary" strokeWidth={2.5} />}
-                </button>
-              );
-            })}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <AnchoredMenu
+        anchorRef={btnRef}
+        open={open}
+        onClose={() => setOpen(false)}
+        matchWidth
+        minWidth={144}
+      >
+        {option.options.map((choice) => {
+          const active = choice === value;
+          return (
+            <button
+              key={choice}
+              type="button"
+              onClick={() => {
+                onChange(choice);
+                setOpen(false);
+              }}
+              className={cn(
+                "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[12.5px] transition-colors",
+                active
+                  ? "bg-primary/18 font-medium text-lavender"
+                  : "text-ink-secondary hover:bg-white/[0.06] hover:text-ink",
+              )}
+            >
+              <span className="truncate">{choice}</span>
+              {active && <Check className="size-3.5 shrink-0 text-primary" strokeWidth={2.5} />}
+            </button>
+          );
+        })}
+      </AnchoredMenu>
     </div>
   );
 }
 
-/** Inline option chips rendered seamlessly inside the composer bottom toolbar. */
-export function WorkflowOptionChips({
-  workflow,
-  alignUp = false,
+/** 底部栏用的紧凑下拉：「标签 值 ▾」，点击弹出选项菜单（自动判断向上/向下）。 */
+export function InlineParamSelect({
+  label,
+  value,
+  options,
+  onChange,
 }: {
-  workflow: WorkflowPreset;
-  alignUp?: boolean;
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (next: string) => void;
 }) {
-  const { quickParams, setQuickParam } = useStudioStore();
-  const options = workflow.inputOptions ?? [];
-  if (options.length === 0) return null;
+  const [open, setOpen] = useState(false);
+  const btnRef = useRef<HTMLButtonElement>(null);
 
   return (
-    <div className="flex min-w-0 max-w-full flex-wrap rounded-md border border-line bg-white/[0.03]">
-      {options.map((opt) => (
-        <OptionChip
-          key={`${workflow.id}-${opt.key}`}
-          option={opt}
-          value={quickParams[opt.key] ?? opt.defaultValue}
-          alignUp={alignUp}
-          onChange={(v) => setQuickParam(opt.key, v)}
+    <div className="min-w-0">
+      <button
+        ref={btnRef}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        title={`${label}：${value}`}
+        className={cn(
+          "inline-flex h-7 max-w-full cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[11px] transition-colors",
+          open
+            ? "border-primary/60 bg-primary/15 text-lavender"
+            : "border-line-strong bg-white/[0.03] text-ink-secondary hover:bg-white/[0.07] hover:text-ink",
+        )}
+      >
+        <span className="shrink-0 text-ink-muted">{label}</span>
+        <span className="truncate font-mono font-medium text-ink">{value}</span>
+        <ChevronDown
+          className={cn("size-3 shrink-0 opacity-60 transition-transform", open && "rotate-180")}
         />
-      ))}
+      </button>
+      <AnchoredMenu
+        anchorRef={btnRef}
+        open={open}
+        onClose={() => setOpen(false)}
+        matchWidth
+        minWidth={120}
+      >
+        <div className="px-2.5 pt-0.5 pb-1 text-[10.5px] font-medium text-ink-muted">{label}</div>
+        {options.map((choice) => {
+          const active = choice === value;
+          return (
+            <button
+              key={choice}
+              type="button"
+              onClick={() => {
+                onChange(choice);
+                setOpen(false);
+              }}
+              className={cn(
+                "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left font-mono text-[12px] transition-colors",
+                active
+                  ? "bg-primary/18 font-medium text-lavender"
+                  : "text-ink-secondary hover:bg-white/[0.06] hover:text-ink",
+              )}
+            >
+              <span>{choice}</span>
+              {active && <Check className="size-3.5 shrink-0 text-primary" strokeWidth={2.5} />}
+            </button>
+          );
+        })}
+      </AnchoredMenu>
     </div>
   );
 }
 
 /**
- * Top visual asset strip for workflows with optional/required prompt (e.g. Cinema Pipeline).
- * Zero header banners, zero nested cards — just clean filmstrip-like visual frames.
+ * 工作流的「素材 + 选项」常驻表单：素材插槽在上、下拉选项在下；
+ * 每行最多 3 个，且每行都会占满整行宽度。首页与任务页共用。
  */
-export function WorkflowAssetStrip({
-  workflow,
-  compact = false,
-}: {
-  workflow: WorkflowPreset;
-  compact?: boolean;
-}) {
-  const { demoMode, slotValues, setSlotAsset, openMivoPicker } = useStudioStore();
+export function WorkflowPrepForm({ workflow }: { workflow: WorkflowPreset }) {
+  const { demoMode, slotValues, quickParams, setSlotAsset, setQuickParam, openMivoPicker } =
+    useStudioStore();
   const slots = workflow.inputSlots ?? [];
-  if (slots.length === 0) return null;
+  const options = workflow.inputOptions ?? [];
+  if (slots.length === 0 && options.length === 0) return null;
 
   const handleUpload = (slot: WorkflowAssetSlot, file: File) => {
     const reader = new FileReader();
@@ -565,83 +689,71 @@ export function WorkflowAssetStrip({
     reader.readAsDataURL(file);
   };
 
-  return (
-    <div className={cn(compact ? "px-2.5 pt-2.5" : "px-3 pt-3")}>
-      <div className={cn("grid gap-2", compact ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-3")}>
-        {slots.map((slot) => (
-          <VisualSlotTile
-            key={slot.key}
-            slot={slot}
-            value={slotValues[slot.key]}
-            alignUp={compact}
-            showPresets={demoMode}
-            onPickFromMivo={() =>
-              openMivoPicker({
-                mode: "slot",
-                slotKey: slot.key,
-                slotLabel: slot.label,
-                mediaKind: slot.mediaKind,
-              })
-            }
-            onSelectPreset={(preset) =>
-              setSlotAsset(slot.key, {
-                slotKey: slot.key,
-                slotLabel: slot.label,
-                mediaKind: slot.mediaKind,
-                name: preset.label,
-                url: preset.url,
-                source: "preset",
-                presetId: preset.id,
-                meta: preset.meta,
-              })
-            }
-            onUpload={(file) => handleUpload(slot, file)}
-            onClear={() => setSlotAsset(slot.key, null)}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** Compact popover panel used inside the left sidebar in theater mode. */
-export function CompactPrepDrawer({ workflow }: { workflow: WorkflowPreset }) {
-  const { quickParams, setQuickParam } = useStudioStore();
-  const options = workflow.inputOptions ?? [];
+  const gridFor = (n: number) => ({ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` });
 
   return (
-    <div className="flex flex-col gap-3 pb-3">
-      <WorkflowAssetStrip workflow={workflow} compact />
+    <div className="flex flex-col gap-3 px-3 pt-3 pb-1">
+      {slots.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {balancedRows(slots).map((row) => (
+            <div
+              key={row.map((x) => x.key).join("|")}
+              className="grid gap-2"
+              style={gridFor(row.length)}
+            >
+              {row.map((slot) => (
+                <VisualSlotTile
+                  key={slot.key}
+                  slot={slot}
+                  value={slotValues[slot.key]}
+                  showPresets={demoMode}
+                  onPickFromMivo={() =>
+                    openMivoPicker({
+                      mode: "slot",
+                      slotKey: slot.key,
+                      slotLabel: slot.label,
+                      mediaKind: slot.mediaKind,
+                    })
+                  }
+                  onSelectPreset={(preset) =>
+                    setSlotAsset(slot.key, {
+                      slotKey: slot.key,
+                      slotLabel: slot.label,
+                      mediaKind: slot.mediaKind,
+                      name: preset.label,
+                      url: preset.url,
+                      source: "preset",
+                      presetId: preset.id,
+                      meta: preset.meta,
+                    })
+                  }
+                  onUpload={(file) => handleUpload(slot, file)}
+                  onClear={() => setSlotAsset(slot.key, null)}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
       {options.length > 0 && (
-        <div className="flex flex-col gap-2.5 border-t border-line/70 px-3 pt-2.5">
-          {options.map((opt) => {
-            const cur = quickParams[opt.key] ?? opt.defaultValue;
-            return (
-              <div key={opt.key} className="flex flex-col gap-1">
-                <span className="text-[11px] text-ink-muted">{opt.label}</span>
-                <div className="flex flex-wrap gap-1">
-                  {opt.options.map((choice) => {
-                    const active = cur === choice;
-                    return (
-                      <button
-                        key={choice}
-                        type="button"
-                        onClick={() => setQuickParam(opt.key, choice)}
-                        className={cn(
-                          "cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors",
-                          active
-                            ? "bg-primary text-white"
-                            : "bg-white/[0.05] text-ink-secondary hover:text-ink",
-                        )}
-                      >
-                        {choice}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
+        <div className="flex flex-col gap-2.5">
+          {balancedRows(options).map((row) => (
+            <div
+              key={row.map((x) => x.key).join("|")}
+              className="grid gap-2.5"
+              style={gridFor(row.length)}
+            >
+              {row.map((opt) => (
+                <OptionField
+                  key={`${workflow.id}-${opt.key}`}
+                  option={opt}
+                  value={quickParams[opt.key] ?? opt.defaultValue}
+                  onChange={(v) => setQuickParam(opt.key, v)}
+                />
+              ))}
+            </div>
+          ))}
         </div>
       )}
     </div>

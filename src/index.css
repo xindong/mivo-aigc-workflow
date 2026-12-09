@@ -98,13 +98,6 @@
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: spectrum-pan 6s ease-in-out infinite alternate;
-}
-
-@keyframes spectrum-pan {
-  to {
-    background-position: 100% 50%;
-  }
 }
 
 @keyframes spin-angle {
@@ -123,7 +116,6 @@
     var(--color-primary-strong),
     var(--color-primary)
   );
-  animation: spin-angle 4.5s linear infinite;
 }
 
 .halo-glow {
@@ -135,27 +127,9 @@
     rgba(95, 72, 224, 0.55),
     rgba(116, 94, 245, 0.6)
   );
-  animation: spin-angle 4.5s linear infinite;
-  filter: blur(22px);
 }
 
 /* ───────────────────────── Ambient atmosphere ───────────────────────── */
-
-@keyframes aurora-a {
-  to {
-    transform: translate(12vw, 10vh) scale(1.18) rotate(20deg);
-  }
-}
-@keyframes aurora-b {
-  to {
-    transform: translate(-14vw, -8vh) scale(1.1) rotate(-25deg);
-  }
-}
-@keyframes aurora-c {
-  to {
-    transform: translate(6vw, -12vh) scale(1.25);
-  }
-}
 
 .aurora-a {
   background: radial-gradient(
@@ -165,8 +139,6 @@
     rgba(116, 94, 245, 0.03) 60%,
     transparent 74%
   );
-  will-change: transform;
-  animation: aurora-a 19s ease-in-out infinite alternate;
 }
 .aurora-b {
   background: radial-gradient(
@@ -175,8 +147,6 @@
     rgba(88, 224, 209, 0.06) 40%,
     transparent 72%
   );
-  will-change: transform;
-  animation: aurora-b 24s ease-in-out infinite alternate;
 }
 .aurora-c {
   background: radial-gradient(
@@ -185,24 +155,12 @@
     rgba(172, 152, 255, 0.07) 38%,
     transparent 70%
   );
-  will-change: transform;
-  animation: aurora-c 27s ease-in-out infinite alternate;
 }
 
 .dot-grid {
   background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
   background-size: 22px 22px;
   mask-image: radial-gradient(ellipse 70% 55% at 50% 38%, black 20%, transparent 75%);
-}
-
-.grain {
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  mix-blend-mode: multiply;
-}
-
-.grain-light {
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.6 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  mix-blend-mode: overlay;
 }
 
 /* ───────────────────────── Living orb (brand + agent) ───────────────────────── */
@@ -229,11 +187,11 @@
     var(--color-primary-strong),
     var(--color-primary)
   );
-  animation: blob-morph 7s ease-in-out infinite, spin-angle 6s linear infinite;
+  animation: blob-morph 7s ease-in-out infinite;
 }
 
 .living-orb-fast {
-  animation: blob-morph 2.4s ease-in-out infinite, spin-angle 1.6s linear infinite;
+  animation: blob-morph 2.4s ease-in-out infinite;
 }
 
 @keyframes orb-ring {
@@ -263,30 +221,15 @@
 
 /* ───────────────────────── Shimmer text (agent thinking) ───────────────────────── */
 
+/* Opacity pulse (compositor-only) instead of animating a text-clip gradient */
 @keyframes shimmer {
-  0% {
-    background-position: 200% 50%;
-  }
-  100% {
-    background-position: -200% 50%;
+  50% {
+    opacity: 0.45;
   }
 }
 
 .shimmer-text {
-  background: linear-gradient(
-    90deg,
-    currentColor 0%,
-    currentColor 35%,
-    #ac98ff 46%,
-    #58e0d1 54%,
-    currentColor 64%,
-    currentColor 100%
-  );
-  background-size: 220% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: shimmer 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: shimmer 1.8s ease-in-out infinite;
 }
 
 /* ───────────────────────── Marquee gallery ───────────────────────── */
@@ -421,18 +364,18 @@
 }
 
 /* Flowing DAG dash */
-@keyframes edge-flow {
+/* 流程连线上的彗星：dash 的前沿从 0 走到 130（路径长度 100 + 尾迹余量），首尾自然淡入淡出 */
+@keyframes edge-comet {
   from {
-    stroke-dashoffset: 18;
+    stroke-dashoffset: var(--L);
   }
   to {
-    stroke-dashoffset: 0;
+    stroke-dashoffset: calc(var(--L) - 130px);
   }
 }
 
-.edge-flow-active {
-  stroke-dasharray: 4 5;
-  animation: edge-flow 0.7s linear infinite;
+.edge-comet {
+  animation: edge-comet 1.5s cubic-bezier(0.45, 0, 0.35, 1) infinite;
 }
 
 @keyframes node-pop {
@@ -505,7 +448,104 @@
   border-radius: 6px;
 }
 
+/* ───────────────────────── Result reveal (one-shot) ───────────────────────── */
+
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) rotate(-1.4deg);
+    filter: blur(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+.reveal-in {
+  animation: reveal-in 0.85s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes reveal-sweep {
+  from {
+    transform: translateX(-60%) skewX(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  to {
+    transform: translateX(380%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+.reveal-sweep {
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.34) 50%,
+    transparent 80%
+  );
+  will-change: transform;
+  animation: reveal-sweep 1.05s 0.18s ease-out both;
+}
+
+@keyframes reveal-flash {
+  0% {
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.reveal-flash {
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(172, 152, 255, 0.5),
+    rgba(88, 224, 209, 0.2) 40%,
+    transparent 70%
+  );
+  animation: reveal-flash 1.2s ease-out both;
+}
+
+@keyframes reveal-spark {
+  from {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy));
+  }
+}
+.reveal-spark {
+  animation: reveal-spark 1.05s cubic-bezier(0.1, 0.7, 0.3, 1) both;
+}
+
+/* 节点完成时的一次性光环 */
+@keyframes node-ring {
+  from {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.12, 1.28);
+  }
+}
+.node-ring {
+  animation: node-ring 0.9s ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .reveal-in,
+  .reveal-sweep,
+  .reveal-flash,
+  .reveal-spark,
+  .node-ring,
   .aurora-a,
   .aurora-b,
   .aurora-c,
@@ -523,9 +563,17 @@
   .cube-spin,
   .orb-ring,
   .orb-breathe,
-  .edge-flow-active,
+  .edge-comet,
   .node-pop,
   .sweep-line {
     animation: none !important;
   }
+}
+
+/* Window not focused/visible (set by main.tsx): freeze all CSS animations so
+   several open windows do not each burn CPU/GPU. */
+html[data-idle] *,
+html[data-idle] *::before,
+html[data-idle] *::after {
+  animation-play-state: paused !important;
 }

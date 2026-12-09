@@ -1,9 +1,13 @@
+import { SHOW_PIN_UI } from "@/lib/feature-flags";
 import type { StepSubEventStage, TheaterStep } from "@/lib/studio-types";
 import { cn } from "@/lib/utils";
 import { selectActiveTask, useStudioStore } from "@/store/studio-store";
 import { AlertCircle, AlertTriangle, Check, ChevronDown, Copy, Eye, Pin } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { ParamTable, pickKeyParams } from "./ParamTable";
+import { TaskParamsCard } from "./TaskParamsCard";
+import { annotatePlaceholders, buildPlaceholderMap } from "./placeholders";
 
 const STAGE_META: Record<StepSubEventStage, { label: string; cls: string }> = {
   route: { label: "路由", cls: "bg-primary/20 text-lavender" },
@@ -84,6 +88,8 @@ export function StepTimeline() {
           </button>
         </div>
 
+        {activeTask && <TaskParamsCard task={activeTask} />}
+
         <div className="relative">
           <AnimatePresence initial={false}>
             {steps.map((step, index) => {
@@ -101,6 +107,7 @@ export function StepTimeline() {
               const expanded = Boolean(expandedIds[step.id]);
               const events = step.events ?? [];
               const inspect = step.inspect;
+              const keyParams = pickKeyParams(inspect?.compiledInput);
 
               return (
                 <motion.div
@@ -185,14 +192,14 @@ export function StepTimeline() {
                                 "shrink-0 rounded-full px-2 py-0.5 font-mono text-[9.5px] leading-none",
                                 isFailed
                                   ? "bg-danger/15 text-danger"
-                                  : step.pinned
+                                  : SHOW_PIN_UI && step.pinned
                                     ? "bg-sun/15 text-sun"
                                     : "bg-white/[0.07] text-white/50",
                               )}
                             >
                               {step.tag}
                             </span>
-                            {step.pinned && (
+                            {SHOW_PIN_UI && step.pinned && (
                               <Pin className="size-3 shrink-0 text-sun" strokeWidth={2} />
                             )}
                             {events.length > 1 && (
@@ -201,6 +208,19 @@ export function StepTimeline() {
                               </span>
                             )}
                           </div>
+
+                          {keyParams.length > 0 && (
+                            <div className="mt-1 flex flex-wrap gap-1 font-mono text-[10px]">
+                              {keyParams.map(([k, v]) => (
+                                <span
+                                  key={k}
+                                  className="rounded bg-white/[0.05] px-1.5 py-0.5 text-white/55"
+                                >
+                                  {k}=<span className="text-white/80">{v}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
 
                           {step.detail && (
                             <div
@@ -270,7 +290,7 @@ export function StepTimeline() {
                               {(inspect?.address ||
                                 inspect?.taskId ||
                                 inspect?.artifactCount !== undefined ||
-                                step.pinned) && (
+                                (SHOW_PIN_UI && step.pinned)) && (
                                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
                                   {inspect?.address && (
                                     <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-white/75">
@@ -282,7 +302,7 @@ export function StepTimeline() {
                                       taskId: {inspect.taskId}
                                     </span>
                                   )}
-                                  {step.pinned && (
+                                  {SHOW_PIN_UI && step.pinned && (
                                     <span className="rounded bg-sun/15 px-1.5 py-0.5 text-sun">
                                       0-LLM Pin 直连
                                     </span>
@@ -380,7 +400,7 @@ export function StepTimeline() {
                               )}
 
                               {/* 4. 编译入参 JSON */}
-                              {inspect?.compiledInput && (
+                              {inspect?.compiledInput && activeTask && (
                                 <div>
                                   <div className="mb-1 flex items-center justify-between">
                                     <span className="font-mono text-[10px] tracking-[0.12em] text-white/35 uppercase">
@@ -402,9 +422,27 @@ export function StepTimeline() {
                                       </span>
                                     </button>
                                   </div>
-                                  <pre className="max-h-52 overflow-auto rounded-[10px] bg-black/35 p-2.5 font-mono text-[11px] leading-relaxed text-white/75 ring-1 ring-white/[0.06]">
-                                    {JSON.stringify(inspect.compiledInput, null, 2)}
-                                  </pre>
+                                  <ParamTable
+                                    rows={Object.entries(
+                                      annotatePlaceholders(
+                                        inspect.compiledInput,
+                                        buildPlaceholderMap(
+                                          activeTask,
+                                          activeTask.workflowSpec?.nodes.find(
+                                            (n) => n.id === step.nodeId,
+                                          ),
+                                        ),
+                                      ) as Record<string, unknown>,
+                                    )}
+                                  />
+                                  <details className="mt-1.5">
+                                    <summary className="cursor-pointer font-mono text-[10px] text-white/35 hover:text-white/60">
+                                      原始 JSON
+                                    </summary>
+                                    <pre className="mt-1 max-h-52 overflow-auto rounded-[10px] bg-black/35 p-2.5 font-mono text-[11px] leading-relaxed text-white/75 ring-1 ring-white/[0.06]">
+                                      {JSON.stringify(inspect.compiledInput, null, 2)}
+                                    </pre>
+                                  </details>
                                 </div>
                               )}
 

@@ -29,7 +29,7 @@ export function HeaderBar() {
     <header
       className={cn(
         "relative z-20 flex h-14 w-full shrink-0 items-center justify-between px-4 transition-colors duration-500 select-none sm:px-6",
-        isTheater && "border-b border-line bg-canvas/70 backdrop-blur-xl",
+        isTheater && "border-b border-line bg-canvas/92",
       )}
     >
       <motion.button
@@ -76,9 +76,9 @@ export function HeaderBar() {
         <motion.button
           type="button"
           onClick={() => setDemoMode(!demoMode)}
-          title={demoMode ? "沙箱预演：不消耗额度" : "直连：使用你的 Mivo + LLM 配置真实调用"}
+          title={demoMode ? "测试预演：不消耗额度" : "直连：使用你的 Mivo + LLM 配置真实调用"}
           className={cn(
-            "relative inline-flex h-8 items-center gap-1.5 overflow-hidden rounded-full border px-3 text-[12px] font-medium backdrop-blur-md transition-colors cursor-pointer",
+            "relative inline-flex h-8 items-center gap-1.5 overflow-hidden rounded-full border px-3 text-[12px] font-medium transition-colors cursor-pointer",
             demoMode
               ? "border-primary/35 bg-primary/12 text-lavender"
               : "border-mint/35 bg-mint/12 text-mint",
@@ -98,7 +98,7 @@ export function HeaderBar() {
               exit={{ y: -8, opacity: 0 }}
               transition={{ duration: 0.18 }}
             >
-              {demoMode ? "沙箱" : "直连"}
+              {demoMode ? "测试" : "直连"}
             </motion.span>
           </AnimatePresence>
         </motion.button>
@@ -108,7 +108,7 @@ export function HeaderBar() {
           onClick={() => setLogsOpen(true)}
           title="查看运行日志与 HTTP / LLM / Mivo 请求诊断"
           className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium backdrop-blur-md transition-colors cursor-pointer",
+            "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-colors cursor-pointer",
             errorCount > 0
               ? "border-danger/45 bg-danger/12 text-danger hover:bg-danger/18"
               : "border-line-strong bg-surface/70 text-ink-secondary hover:bg-surface hover:text-ink",
@@ -128,7 +128,7 @@ export function HeaderBar() {
           whileHover={{ y: -1 }}
           transition={MANUS_SPRING}
           onClick={() => setKeysOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line-strong bg-surface/70 px-3 text-[12px] font-medium text-ink backdrop-blur-md transition-colors hover:bg-surface cursor-pointer"
+          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line-strong bg-surface/70 px-3 text-[12px] font-medium text-ink transition-colors hover:bg-surface cursor-pointer"
         >
           <KeyRound className="size-3.5" strokeWidth={1.8} />
           <span className="hidden sm:inline">Keys</span>

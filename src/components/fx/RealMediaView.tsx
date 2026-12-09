@@ -348,7 +348,7 @@ export function ThumbMediaView({
         <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <span
             className={cn(
-              "flex items-center justify-center rounded-full bg-black/50 text-white ring-1 ring-white/30 backdrop-blur-sm",
+              "flex items-center justify-center rounded-full bg-black/50 text-white ring-1 ring-white/30",
               mode === "strip" ? "size-4" : "size-8",
             )}
           >
@@ -371,7 +371,7 @@ export function ThumbMediaView({
             <Music2 className="size-3.5 text-white/90" />
           ) : (
             <div className="flex flex-col items-center gap-1.5">
-              <span className="flex size-8 items-center justify-center rounded-full bg-primary/35 text-white ring-1 ring-white/25 backdrop-blur-sm">
+              <span className="flex size-8 items-center justify-center rounded-full bg-primary/35 text-white ring-1 ring-white/25">
                 <Music2 className="size-4" />
               </span>
               {art.durationSec && (

@@ -39,7 +39,7 @@ export function Sheet({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.25 }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/60 backdrop-blur-[6px]"
+            className="absolute inset-0 bg-black/70"
           />
           <motion.aside
             initial={{ x: "110%", rotate: 3, opacity: 0.6 }}

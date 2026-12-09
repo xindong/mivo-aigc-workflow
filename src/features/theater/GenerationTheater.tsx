@@ -1,7 +1,7 @@
 import { LivingOrb } from "@/components/fx/Ambient";
 import { MANUS_SPRING, cn } from "@/lib/utils";
 import { selectActiveTask, useStudioStore } from "@/store/studio-store";
-import { ChevronUp, GitBranch, ShieldAlert, Square } from "lucide-react";
+import { ChevronUp, GitBranch, Square } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 // import { ArtifactShowcase } from "./ArtifactShowcase";
@@ -12,7 +12,7 @@ import { WorkflowPlanBar } from "./WorkflowPlanBar";
 
 export function GenerationTheater() {
   const activeTask = useStudioStore(selectActiveTask);
-  const { dagExpanded, setDagExpanded, triggerUnknownPreview, cancelActiveTask } = useStudioStore();
+  const { dagExpanded, setDagExpanded, cancelActiveTask } = useStudioStore();
 
   const liveStatus = activeTask?.liveStatus ?? "idle";
   const liveTitle = activeTask?.liveTitle ?? "准备就绪";
@@ -110,16 +110,6 @@ export function GenerationTheater() {
               <span className="hidden sm:inline">停止</span>
             </motion.button>
           )}
-
-          <motion.button
-            type="button"
-            onClick={triggerUnknownPreview}
-            title="演示：上游结果不明时的防双扣熔断"
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white/[0.06] px-3 text-[12px] text-white/60 ring-1 ring-white/10 transition-colors hover:bg-warn/15 hover:text-warn hover:ring-warn/40 cursor-pointer"
-          >
-            <ShieldAlert className="size-3.5" strokeWidth={1.8} />
-            <span className="hidden sm:inline">熔断</span>
-          </motion.button>
 
           <motion.button
             type="button"

@@ -28,7 +28,7 @@ export function WorkflowPlanBar() {
 
   return (
     <div className="px-4 pt-4 sm:px-6">
-      <div className="mx-auto max-w-[920px] rounded-[20px] border border-primary/35 bg-white/[0.04] p-4 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.75)] backdrop-blur-md">
+      <div className="mx-auto max-w-[920px] rounded-[20px] border border-primary/35 bg-surface p-4 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.75)]">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">

@@ -406,7 +406,7 @@ function buildSandboxPlannedSpec(prompt: string): WorkflowSpec {
           ? "动态编排 · 角色设定转 3D 资产流"
           : "动态编排 · 多阶段创作流",
       version: "1.0.0",
-      summary: `基于「${prompt.slice(0, 48)}」自动规划的多步工作流（沙箱预演）`,
+      summary: `基于「${prompt.slice(0, 48)}」自动规划的多步工作流（测试预演）`,
     },
     slots: [{ name: "prompt", kind: "text", label: "创作描述", required: true }],
     nodes: [
@@ -483,7 +483,7 @@ async function runSandboxNodes(
 ): Promise<void> {
   const { wfName, nodes, edges, llmFieldHints } = graph;
   cb.onDagInit(wfName, nodes, edges);
-  cb.onStatus("planning", `沙箱预演 · 规划「${wfName}」…`);
+  cb.onStatus("planning", `测试预演 · 规划「${wfName}」…`);
   await sleep(220, signal);
 
   cb.onNodePatch("start", { status: "succeeded", elapsedMs: 6 });
@@ -504,8 +504,8 @@ async function runSandboxNodes(
     cb.onStatus(
       "running",
       colNodes.length > 1
-        ? `沙箱并发执行 ${colNodes.length} 个节点…`
-        : `沙箱执行 · ${colNodes[0]?.title ?? ""}`,
+        ? `测试并发执行 ${colNodes.length} 个节点…`
+        : `测试执行 · ${colNodes[0]?.title ?? ""}`,
     );
 
     await Promise.all(
@@ -515,7 +515,7 @@ async function runSandboxNodes(
           id: `step-${node.id}`,
           nodeId: node.id,
           title: node.title,
-          tag: node.kind === "llm" ? `${input.llmModel} (沙箱)` : (node.capabilityId ?? node.kind),
+          tag: node.kind === "llm" ? `${input.llmModel} (测试)` : (node.capabilityId ?? node.kind),
           status: "running",
           detail: node.kind === "llm" ? "生成结构化分镜与提示词…" : "模拟 Mivo x-mivo 轮询中…",
         });
@@ -536,7 +536,7 @@ async function runSandboxNodes(
             id: `step-${node.id}`,
             nodeId: node.id,
             title: node.title,
-            tag: `${input.llmModel} (沙箱)`,
+            tag: `${input.llmModel} (测试)`,
             status: "succeeded",
             latencyMs: elapsedMs,
             detail: hints.length
@@ -544,7 +544,7 @@ async function runSandboxNodes(
               : "意图与协议参数编译就绪",
           });
           cb.onTextOutput(node.id, {
-            title: `${node.title}（沙箱预览）`,
+            title: `${node.title}（测试预览）`,
             model: `${input.llmModel || "自定义 LLM"} · Sandbox`,
             createdAt: clockNow(),
             content: [
@@ -587,8 +587,8 @@ async function runSandboxNodes(
             latencyMs: elapsedMs,
             pinned: node.pinned,
             detail: node.pinned
-              ? `0-LLM 固化直连（沙箱）· 产出 ${items.length} 项（${items.map((x) => x.ratio).join(" / ")}）`
-              : `沙箱产出 ${items.length} 项（${items.map((x) => x.ratio).join(" / ")}）`,
+              ? `0-LLM 固化直连（测试）· 产出 ${items.length} 项（${items.map((x) => x.ratio).join(" / ")}）`
+              : `测试产出 ${items.length} 项（${items.map((x) => x.ratio).join(" / ")}）`,
           });
 
           for (const item of items) {
@@ -627,7 +627,7 @@ async function runSandboxNodes(
   }
 
   cb.onNodePatch("end", { status: "succeeded", elapsedMs: 6 });
-  cb.onStatus("succeeded", "沙箱预演完成");
+  cb.onStatus("succeeded", "测试预演完成");
 }
 
 async function executeSandboxPreview(
@@ -650,7 +650,7 @@ async function executeSandboxPreview(
     !input.forceSingleStep &&
     looksLikeMultiStepPrompt(input.prompt)
   ) {
-    cb.onStatus("planning", "沙箱预演 · 检测到多步需求，正在规划工作流 DAG…");
+    cb.onStatus("planning", "测试预演 · 检测到多步需求，正在规划工作流 DAG…");
     await sleep(360, signal);
     const spec = buildSandboxPlannedSpec(input.prompt);
     const derived = deriveDagDisplay(spec);
@@ -674,7 +674,7 @@ async function executeSandboxPreview(
       id: "step-plan",
       nodeId: "start",
       title: `已生成 ${workCount} 步工作流 · ${spec.meta.name}`,
-      tag: "AUTO WORKFLOW (沙箱)",
+      tag: "AUTO WORKFLOW (测试)",
       status: "succeeded",
       latencyMs: 360,
       detail: draft.summary,
@@ -774,7 +774,7 @@ export function createStudioBridge(): StudioBridge {
 
     async revisePlannedWorkflow(input, cb, signal) {
       if (input.demoMode || input.draft.isSandbox) {
-        cb.onStatus("planning", "沙箱预演 · 正在按你的要求微调流程…");
+        cb.onStatus("planning", "测试预演 · 正在按你的要求微调流程…");
         await sleep(320, signal);
         const addedId = `extra_${Date.now().toString(36).slice(-3)}`;
         const prevEnds = input.draft.spec.edges.filter((e) => e.to === "end").map((e) => e.from);
@@ -822,7 +822,7 @@ export function createStudioBridge(): StudioBridge {
           id: `step-revise-${Date.now()}`,
           nodeId: "start",
           title: `已微调工作流（${workCount} 步）`,
-          tag: "REVISED (沙箱)",
+          tag: "REVISED (测试)",
           status: "succeeded",
           latencyMs: 320,
           detail: nextDraft.summary,
@@ -933,7 +933,7 @@ export function createStudioBridge(): StudioBridge {
         throw new Error("请先固化至少一个已成功的生成节点后再执行 0-LLM 重跑");
       }
 
-      // 沙箱预演：按当前 Pin 节点模拟 0-LLM 重跑
+      // 测试预演：按当前 Pin 节点模拟 0-LLM 重跑
       const resetNodes: DagDisplayNode[] = input.nodes.map((n) => ({
         ...n,
         status: "queued" as const,

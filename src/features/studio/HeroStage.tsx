@@ -89,7 +89,7 @@ export function HeroStage() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ type: "spring", stiffness: 260, damping: 20, delay: 0.05 }}
           onClick={() => setTarget({ type: "workflow", id: "wf.cinema-json-storyboard" })}
-          className="group mb-7 inline-flex items-center gap-2 rounded-full border border-line-strong bg-surface/70 py-1 pr-3 pl-1 text-[12px] text-ink-secondary shadow-sm backdrop-blur-md cursor-pointer"
+          className="group mb-7 inline-flex items-center gap-2 rounded-full border border-line-strong bg-surface/70 py-1 pr-3 pl-1 text-[12px] text-ink-secondary shadow-sm cursor-pointer"
         >
           <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-[10.5px] font-semibold text-canvas">
             <Zap className="size-3 fill-sun text-sun" strokeWidth={0} />
@@ -141,7 +141,7 @@ export function HeroStage() {
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.7, ease: MANUS_EASE }}
-          className="thin-scroll mb-4 flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-line bg-surface/60 p-1 shadow-sm backdrop-blur-xl"
+          className="thin-scroll mb-4 flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-line bg-surface/60 p-1 shadow-sm"
         >
           {MODES.map(({ key, label, Icon }) => {
             const active = mode === key;
@@ -203,7 +203,7 @@ export function HeroStage() {
               whileHover={{ y: -2 }}
               transition={{ type: "spring", stiffness: 400, damping: 22 }}
               onClick={() => void submitPrompt({ prompt: spark.prompt, target: spark.target })}
-              className="group inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-surface/60 px-3.5 py-1.5 text-[12.5px] text-ink-secondary backdrop-blur-md transition-colors hover:border-ink/30 hover:bg-surface hover:text-ink cursor-pointer"
+              className="group inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-surface/60 px-3.5 py-1.5 text-[12.5px] text-ink-secondary transition-colors hover:border-ink/30 hover:bg-surface hover:text-ink cursor-pointer"
             >
               <span className="size-1.5 rounded-full bg-gradient-to-br from-primary to-aqua" />
               <span>{spark.label}</span>

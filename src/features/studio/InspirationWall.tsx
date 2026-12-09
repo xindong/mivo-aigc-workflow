@@ -61,7 +61,6 @@ function InspirationCard({ item }: { item: Inspiration }) {
           className="absolute inset-0"
         />
         <MediaOverlay kind={item.kind} />
-        <div className="grain-light pointer-events-none absolute inset-0 opacity-40" />
 
         {/* Pointer shine */}
         <motion.div
@@ -117,7 +116,7 @@ export function InspirationWall() {
             </span>
           </h2>
         </div>
-        <span className="hidden items-center gap-1.5 rounded-full border border-line-strong bg-surface/60 px-3 py-1 text-[11.5px] text-ink-secondary backdrop-blur sm:inline-flex">
+        <span className="hidden items-center gap-1.5 rounded-full border border-line-strong bg-surface/60 px-3 py-1 text-[11.5px] text-ink-secondary sm:inline-flex">
           <span className="relative flex size-1.5">
             <span className="orb-ring absolute inset-0 rounded-full bg-primary" />
             <span className="relative size-1.5 rounded-full bg-primary" />
